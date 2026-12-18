@@ -215,6 +215,8 @@ body.modalOpen {
 }
 
 .summary .card {
+  border-color: #bdcde3;
+  background: #f4f8ff;
   flex: 0 1 112px;
   min-width: 0;
   padding: 3px 8px;
@@ -222,7 +224,15 @@ body.modalOpen {
   white-space: normal;
 }
 
+.summary .card .label {
+  color: #344d70;
+  font-weight: 700;
+  font-size: 0.75rem;
+}
+
 .summary .card .value {
+  color: #153e79;
+  font-weight: 800;
   margin-top: 1px;
   font-size: 1rem;
   line-height: 1.15;
@@ -1803,6 +1813,13 @@ th {
 }
 
 .toolbar .inputWrap:has(#searchInput) {
-  flex: 0 1 460px;
+  flex: 0 1 980px;
   width: 100%;
+  max-width: 980px;
+  box-sizing: border-box;
+}
+
+.toolbar #searchInput {
+  height: 40px;
+  min-width: 0;
 }
