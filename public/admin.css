@@ -1836,3 +1836,9 @@ th {
 #auctionListCard {
   min-width: 0;
 }
+
+.activityStats, .activityFilters, .activityPager { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.activityStats .card { flex: 1 1 125px; text-align: center; }
+.activityFilters label { display: grid; gap: 4px; font-size: 0.8rem; font-weight: 600; }
+.activityFilters input, .activityFilters select { min-height: 36px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: white; }
+.activityPager { justify-content: flex-end; }

@@ -281,6 +281,7 @@ async function handleApi(request, env, url) {
       .bind(name, tcIdentityNo, phone, address, session.user.id)
       .run();
 
+    await writeActivity(env, session.user.id, "profile.update");
     const row = await env.DB.prepare(
       "SELECT id, email, name, tc_identity_no, phone, address FROM users WHERE id = ? LIMIT 1"
     )
@@ -377,6 +378,7 @@ async function handleApi(request, env, url) {
       }
     }
 
+    await writeActivity(env, userId, "auth.register");
     const headers = new Headers({ "content-type": "application/json; charset=utf-8" });
 
     return new Response(
@@ -414,18 +416,25 @@ async function handleApi(request, env, url) {
       .bind(email)
       .first();
 
-    if (!user) return json({ ok: false, error: "E-posta veya şifre hatalı." }, 401);
+    if (!user) {
+      await writeActivity(env, null, "auth.login", "", "failed");
+      return json({ ok: false, error: "E-posta veya şifre hatalı." }, 401);
+    }
     if (user.status === "pending") {
       return json({ ok: false, error: "Üyeliğiniz onay sürecindedir. Onaylandıktan sonra giriş yapabilirsiniz." }, 403);
     }
     if (user.disabled_at) return json({ ok: false, error: "Hesabınız pasif durumdadır. Yöneticinizle iletişime geçin." }, 403);
 
     const passOk = await verifyPassword(password, user.password_hash);
-    if (!passOk) return json({ ok: false, error: "E-posta veya şifre hatalı." }, 401);
+    if (!passOk) {
+      await writeActivity(env, user.id, "auth.login", "", "failed");
+      return json({ ok: false, error: "E-posta veya şifre hatalı." }, 401);
+    }
     await ensureUserRole(env, user.id, user.email, db);
     const access = await getUserAccess(env, user.id, user.email, db);
 
     const { cookie, expiresAt } = await createSession(env, request, user.id, db);
+    await writeActivity(env, user.id, "auth.login");
     const headers = new Headers({ "content-type": "application/json; charset=utf-8" });
     headers.append("set-cookie", cookie);
 
@@ -454,6 +463,7 @@ async function handleApi(request, env, url) {
     const session = await getSession(request, env);
     if (session) {
       await env.DB.prepare("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?").bind(session.session.id).run();
+      await writeActivity(env, session.user.id, "auth.logout");
     }
 
     const headers = new Headers({ "content-type": "application/json; charset=utf-8" });
@@ -752,6 +762,7 @@ async function handleApi(request, env, url) {
       .bind(crypto.randomUUID(), auction.id, session.user.id, amount)
       .run();
 
+    await writeActivity(env, session.user.id, "bid.place", lotNo);
     await runAutoBidEngine(env, auction.id);
     const refreshedAuction = await env.DB.prepare(
       "SELECT current_bid, current_bid_user_id, bid_count FROM auctions WHERE id = ? LIMIT 1"
@@ -841,6 +852,7 @@ async function handleApi(request, env, url) {
       .bind(auction.id, session.user.id)
       .run();
 
+    await writeActivity(env, session.user.id, "bid.retract", lotNo);
     await recomputeAuctionBidSnapshot(env, auction.id);
     await runAutoBidEngine(env, auction.id);
 
@@ -926,6 +938,7 @@ async function handleApi(request, env, url) {
       .bind(session.user.id, auction.id)
       .run();
 
+    await writeActivity(env, session.user.id, "favorite.add", lotNo);
     return json({
       ok: true,
       lotNo,
@@ -959,6 +972,7 @@ async function handleApi(request, env, url) {
       .bind(session.user.id, lotNo)
       .run();
 
+    await writeActivity(env, session.user.id, "favorite.remove", lotNo);
     return json({
       ok: true,
       lotNo,
@@ -1028,6 +1042,7 @@ async function handleApi(request, env, url) {
       .bind(auction.id)
       .first();
 
+    await writeActivity(env, session.user.id, "auto_bid.enable", lotNo);
     return json({
       ok: true,
       lotNo: String(auction.lot_no || lotNo),
@@ -1071,6 +1086,7 @@ async function handleApi(request, env, url) {
       .bind(auction.id, session.user.id)
       .run();
 
+    await writeActivity(env, session.user.id, "auto_bid.disable", lotNo);
     return json({
       ok: true,
       lotNo,
@@ -1140,9 +1156,29 @@ async function handleApi(request, env, url) {
       return json({ ok: true, summary });
     }
 
+    if (method === "GET" && path === "/api/admin/activity") {
+      if (actorAccess.role !== USER_ROLES.ADMIN) return json({ ok: false, error: "Yalnızca Superadmin erişebilir." }, 403);
+      const q = url.searchParams;
+      const action = String(q.get("action") || "").slice(0, 80);
+      const actor = String(q.get("actor") || "").slice(0, 100);
+      const result = String(q.get("result") || "").slice(0, 20);
+      const from = String(q.get("from") || "").slice(0, 10);
+      const to = String(q.get("to") || "").slice(0, 10);
+      const page = Math.max(0, Math.min(100000, Math.floor(Number(q.get("page")) || 0)));
+      const source = "WITH events AS (SELECT id, actor_user_id, action, reference, result, created_at FROM user_activity_logs UNION ALL SELECT id, actor_user_id, action, COALESCE(CASE WHEN json_valid(details_json) THEN json_extract(details_json, '$.lotNo') END, '') AS reference, 'success' AS result, created_at FROM admin_audit_logs), enriched AS (SELECT e.*, u.name AS actor_name FROM events e LEFT JOIN users u ON u.id = e.actor_user_id) ";
+      const where = " WHERE (? = '' OR action = ?) AND (? = '' OR actor_user_id = ?) AND (? = '' OR result = ?) AND (? = '' OR created_at >= ?) AND (? = '' OR created_at < date(?, '+1 day'))";
+      const rows = await env.DB.prepare(source + "SELECT * FROM enriched" + where + " ORDER BY created_at DESC, id DESC LIMIT 51 OFFSET ?")
+        .bind(action, action, actor, actor, result, result, from, from, to, to, page * 50).all();
+      const stats = await env.DB.prepare(source + "SELECT SUM(CASE WHEN action = 'auth.login' AND result = 'success' THEN 1 ELSE 0 END) AS logins, SUM(CASE WHEN action = 'auth.login' AND result = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN action IN ('bid.place','bid.auto') THEN 1 ELSE 0 END) AS bids, SUM(CASE WHEN action = 'auction.create' THEN 1 ELSE 0 END) AS auctions FROM enriched WHERE created_at >= date('now')").first();
+      const actions = await env.DB.prepare(source + "SELECT DISTINCT action FROM enriched ORDER BY action").all();
+      const actors = await env.DB.prepare(source + "SELECT DISTINCT actor_user_id AS id, actor_name AS name FROM enriched WHERE actor_user_id IS NOT NULL ORDER BY actor_name LIMIT 1000").all();
+      const items = rows.results || [];
+      return json({ ok: true, items: items.slice(0, 50), hasMore: items.length > 50, stats, actions: actions.results || [], actors: actors.results || [] });
+    }
+
     if (method === "GET" && path === "/api/admin/audit-logs") {
-      if (!actorAccess.permissions[PERMISSIONS.AUDIT_VIEW]) {
-        return json({ ok: false, error: "Denetim kayıtlarını görüntüleme yetkiniz yok." }, 403);
+      if (actorAccess.role !== USER_ROLES.ADMIN) {
+        return json({ ok: false, error: "Yalnızca Superadmin erişebilir." }, 403);
       }
       const rows = await env.DB.prepare(
         `SELECT l.id, l.action, l.created_at, a.name AS actor_name, t.name AS target_name
@@ -2441,6 +2477,14 @@ function getBootstrapRoleForEmail(env, email) {
   return adminEmails.includes(normalized) ? USER_ROLES.ADMIN : USER_ROLES.MEMBER;
 }
 
+async function writeActivity(env, actorId, action, reference = "", result = "success") {
+  try {
+    await ensureAdminSchemaWarm(env);
+    await env.DB.prepare("INSERT INTO user_activity_logs (id, actor_user_id, action, reference, result, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
+      .bind(crypto.randomUUID(), actorId || null, action, String(reference || "").slice(0, 100), result).run();
+  } catch (error) { console.error("Activity log write failed:", error); }
+}
+
 async function writeAdminAuditLog(env, actorUserId, targetUserId, action, details) {
   try {
     await env.DB.prepare(
@@ -2557,6 +2601,11 @@ async function ensureAdminSchema(env) {
       FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
     )`,
     "CREATE INDEX IF NOT EXISTS idx_permission_overrides_key ON user_permission_overrides(permission_key)",
+    `CREATE TABLE IF NOT EXISTS user_activity_logs (
+      id TEXT PRIMARY KEY, actor_user_id TEXT, action TEXT NOT NULL,
+      reference TEXT NOT NULL DEFAULT '', result TEXT NOT NULL, created_at TEXT NOT NULL
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_user_activity_created ON user_activity_logs(created_at)",
     `CREATE TABLE IF NOT EXISTS admin_audit_logs (
       id TEXT PRIMARY KEY,
       actor_user_id TEXT NOT NULL,
@@ -3352,6 +3401,7 @@ async function runAutoBidEngine(env, auctionId: string, maxSteps = 200) {
       ).bind(auctionId, candidateUserId),
     ]);
 
+    await writeActivity(env, candidateUserId, "bid.auto", String(auctionId));
     steps += 1;
   }
 

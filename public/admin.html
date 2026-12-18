@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="./admin.css?v=20261218-11">
-  <script src="./admin.js?v=20261218-8" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261218-12">
+  <script src="./admin.js?v=20261218-9" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -40,7 +40,7 @@
           <button class="tabBtn" data-tab="content"><i class="fas fa-edit"></i> İçerik Yönetimi</button>
           <button class="tabBtn" data-tab="reports"><i class="fas fa-chart-column"></i> Raporlar</button>
           <button class="tabBtn" data-tab="settings"><i class="fas fa-sliders"></i> Sistem Ayarları</button>
-          <button class="tabBtn" data-tab="logs"><i class="fas fa-clipboard-list"></i> Denetim Kayıtları</button>
+          <button class="tabBtn" data-tab="logs"><i class="fas fa-clipboard-list"></i> İzleme Günlüğü</button>
         </nav>
         <div class="sessionBox" id="sessionBox">Yükleniyor...</div>
       </aside>
@@ -740,8 +740,23 @@
 
         <section class="panel hide" id="panelLogs">
           <article class="panelCard">
-            <h3>Denetim Kayıtları</h3>
+            <div class="panelHead"><h3>İzleme Günlüğü</h3><button class="miniBtn" id="activityRefresh" type="button">Yenile</button></div>
+            <div class="activityStats">
+              <div class="card"><div class="label">Bugünkü girişler</div><div class="value" id="activity-logins">0</div></div>
+              <div class="card"><div class="label">Başarısız girişler</div><div class="value" id="activity-failed">0</div></div>
+              <div class="card"><div class="label">Bugünkü teklifler</div><div class="value" id="activity-bids">0</div></div>
+              <div class="card"><div class="label">Yeni ihaleler</div><div class="value" id="activity-auctions">0</div></div>
+            </div>
+            <form id="activityFilters" class="activityFilters">
+              <label>Başlangıç <input type="date" name="from"></label>
+              <label>Bitiş <input type="date" name="to"></label>
+              <label>Kullanıcı <select name="actor" id="activityActor"><option value="">Tüm kullanıcılar</option></select></label>
+              <label>İşlem <select name="action" id="activityAction"><option value="">Tüm işlemler</option></select></label>
+              <label>Sonuç <select name="result"><option value="">Tümü</option><option value="success">Başarılı</option><option value="failed">Başarısız</option></select></label>
+              <button class="solidBtn" type="submit">Filtrele</button>
+            </form>
             <div id="auditLogList" class="emptyState">Yükleniyor...</div>
+            <div class="activityPager"><button class="miniBtn" id="activityPrev" type="button">Önceki</button><span id="activityPage">1</span><button class="miniBtn" id="activityNext" type="button">Sonraki</button></div>
           </article>
         </section>
       </div>

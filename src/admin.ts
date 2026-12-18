@@ -1527,7 +1527,7 @@ function renderTabs() {
     content: permissions["settings.manage"] === true,
     reports: permissions["reports.view"] === true || permissions["data.export"] === true,
     settings: permissions["settings.manage"] === true,
-    logs: permissions["audit.view"] === true,
+    logs: state.currentUser?.role === ROLE_ADMIN,
   };
   const hasAllowedSection = buttons.some((button) => allowed[String(button.dataset.tab || "")]);
   byId("sideTitle").classList.toggle("hide", !hasAllowedSection);
@@ -1589,16 +1589,57 @@ async function loadAdminSummary() {
   }
 }
 
+const activityLabels: Record<string, string> = {
+  "auth.register": "Üyelik başvurusu", "auth.login": "Giriş", "auth.logout": "Çıkış", "profile.update": "Profil güncelleme",
+  "bid.place": "Teklif verme", "bid.auto": "Otomatik teklif", "bid.retract": "Teklif geri çekme",
+  "auto_bid.enable": "Otomatik teklif açma", "auto_bid.disable": "Otomatik teklif kapatma",
+  "favorite.add": "Favoriye ekleme", "favorite.remove": "Favoriden çıkarma",
+  "auction.create": "İhale oluşturma", "auction.update": "İhale düzenleme",
+  "auction.delete": "İhale silme", "auction.status": "İhale durumu"
+};
+let activityPage = 0;
+let activityRequest = 0;
+let activityBound = false;
 async function loadAdminAuditLogs() {
   const target = byId("auditLogList") as HTMLElement;
+  const form = byId("activityFilters") as HTMLFormElement;
+  if (!activityBound) {
+    activityBound = true;
+    form.addEventListener("submit", (e) => { e.preventDefault(); activityPage = 0; loadAdminAuditLogs(); });
+    byId("activityPrev").addEventListener("click", () => { if (activityPage > 0) { activityPage--; loadAdminAuditLogs(); } });
+    byId("activityNext").addEventListener("click", () => { activityPage++; loadAdminAuditLogs(); });
+    byId("activityRefresh").addEventListener("click", () => loadAdminAuditLogs());
+  }
+  const request = ++activityRequest;
+  const params = new URLSearchParams();
+  new FormData(form).forEach((value, key) => params.set(key, String(value)));
+  params.set("page", String(activityPage));
+  target.textContent = "Yükleniyor...";
   try {
-    const data = await apiFetch("/api/admin/audit-logs");
+    const data = await apiFetch("/api/admin/activity?" + params.toString());
+    if (request !== activityRequest) return;
+    const stats = data.stats || {};
+    for (const key of ["logins", "failed", "bids", "auctions"]) {
+      byId("activity-" + key).textContent = String(stats[key] || 0);
+    }
+    const actionSelect = byId("activityAction") as HTMLSelectElement;
+    const actorSelect = byId("activityActor") as HTMLSelectElement;
+    const oldAction = actionSelect.value, oldActor = actorSelect.value;
+    actionSelect.innerHTML = '<option value="">Tüm işlemler</option>' + (data.actions || []).map((x: any) =>
+      '<option value="' + escapeHtml(x.action) + '">' + escapeHtml(activityLabels[x.action] || x.action) + '</option>').join("");
+    actorSelect.innerHTML = '<option value="">Tüm kullanıcılar</option>' + (data.actors || []).map((x: any) =>
+      '<option value="' + escapeHtml(x.id) + '">' + escapeHtml(x.name || x.id) + '</option>').join("");
+    actionSelect.value = oldAction; actorSelect.value = oldActor;
     const items = Array.isArray(data.items) ? data.items : [];
-    target.innerHTML = items.length ? items.map((item: any) =>
-      `<div>${formatDate(item.created_at)} | ${escapeHtml(item.actor_name || "-")} | ${escapeHtml(item.action)} | ${escapeHtml(item.target_name || "-")}</div>`
-    ).join("") : "Henüz denetim kaydı yok.";
+    target.innerHTML = items.length ? '<div class="tableWrap"><table><thead><tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Sonuç</th><th>Ayrıntı</th></tr></thead><tbody>' +
+      items.map((x: any) => '<tr><td>' + escapeHtml(formatDate(x.created_at)) + '</td><td>' + escapeHtml(x.actor_name || "Bilinmiyor / silinmiş") +
+      '</td><td>' + escapeHtml(activityLabels[x.action] || x.action) + '</td><td>' + (x.result === "failed" ? "Başarısız" : "Başarılı") +
+      '</td><td><details><summary>Görüntüle</summary>' + escapeHtml(x.reference || "Ek bilgi yok") + '<br>' + escapeHtml(x.action) + '</details></td></tr>').join("") + '</tbody></table></div>' : 'Seçiminize uygun kayıt yok.';
+    (byId("activityPrev") as HTMLButtonElement).disabled = activityPage === 0;
+    (byId("activityNext") as HTMLButtonElement).disabled = !data.hasMore;
+    byId("activityPage").textContent = String(activityPage + 1);
   } catch (error: any) {
-    target.textContent = error.message || "Kayıtlar yüklenemedi.";
+    if (request === activityRequest) target.textContent = error.message || "Kayıtlar yüklenemedi.";
   }
 }
 
