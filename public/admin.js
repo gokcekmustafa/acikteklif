@@ -1072,6 +1072,9 @@ function bindAuctionEvents() {
         const selectedPart = String(state.auctionVehicleConditionSelectedPart || "");
         if (state.auctionVehicleConditionPartPicked && isVehicleConditionPartKey(selectedPart)) {
             setVehicleConditionPartStatus(selectedPart, nextStatus);
+            // Seçilen parçaya durum uygulandıktan sonra seçimi temizle - sonraki parça boş başlasın
+            state.auctionVehicleConditionSelectedStatus = null;
+            state.auctionVehicleConditionPartPicked = false;
         }
         renderAuctionVehicleConditionMap();
     });
@@ -1087,6 +1090,9 @@ function bindAuctionEvents() {
         const selectedStatus = normalizeVehicleConditionStatusKey(state.auctionVehicleConditionSelectedStatus);
         if (selectedStatus) {
             setVehicleConditionPartStatus(partKey, selectedStatus);
+            // Parçaya durum uygulandıktan sonra seçimi temizle - sonraki parça boş başlasın
+            state.auctionVehicleConditionSelectedStatus = null;
+            state.auctionVehicleConditionPartPicked = false;
         }
         renderAuctionVehicleConditionMap();
     });
@@ -3561,18 +3567,22 @@ function renderAuctionVehicleConditionMap() {
     }
     const partsMarkup = VEHICLE_CONDITION_PARTS.map((part) => {
         const status = normalizeVehicleConditionStatusKey(map[part.key]);
-        const statusClass = status ? getVehicleConditionStatusClass(status) : "unmarked";
-        const statusLabel = status ? getVehicleConditionStatusLabel(status) : "Isaretlenmedi";
+        // İşaretlenmeyen parçalar "orijinal" (yeşil) olarak kabul edilir
+        const effectiveStatus = status || "ORIGINAL";
+        const statusClass = getVehicleConditionStatusClass(effectiveStatus);
+        const statusLabel = getVehicleConditionStatusLabel(effectiveStatus);
         const partClass = `part-${part.key}`;
-        const shouldShowCode = Boolean(status);
-        const code = status ? getVehicleConditionStatusCode(status) : "";
+        const shouldShowCode = true; // Orijinal kodunu da göster (O)
+        const code = getVehicleConditionStatusCode(effectiveStatus);
         const pos = VEHICLE_CONDITION_TEXT_POSITIONS[part.key] || [200, 250];
         const path = VEHICLE_CONDITION_PART_PATHS[part.key] || "";
         const offset = layout[part.key] || { x: 0, y: 0 };
         const transform = offset.x !== 0 || offset.y !== 0 ? ` transform="translate(${offset.x} ${offset.y})"` : "";
         const selectedClass = part.key === state.auctionVehicleConditionSelectedPart ? "is-layout-selected" : "";
+        // Sadece editörde "işaretlenmedi" etiketi göster, görünümde orijinal görünsün
+        const ariaLabel = status ? statusLabel : `${statusLabel} (varsayılan)`;
         return `
-      <g class="conditionSvgPart ${statusClass} ${selectedClass} ${partClass}" data-part-key="${part.key}" role="button" aria-label="${escapeHtml(part.label)} ${escapeHtml(statusLabel)}"${transform}>
+      <g class="conditionSvgPart ${statusClass} ${selectedClass} ${partClass}" data-part-key="${part.key}" role="button" aria-label="${escapeHtml(part.label)} ${escapeHtml(ariaLabel)}"${transform}>
         <path d="${path}" fill-rule="evenodd" clip-rule="evenodd"></path>
         ${shouldShowCode
             ? `<text class="conditionCode ${code.length > 1 ? "is-long" : "is-short"}" x="${Number(pos[0])}" y="${Number(pos[1])}" text-anchor="middle" dominant-baseline="middle" text-rendering="geometricPrecision">${escapeHtml(code)}</text>`

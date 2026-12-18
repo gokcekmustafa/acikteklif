@@ -325,10 +325,12 @@ function renderVehicleConditionMap() {
 
   const partsMarkup = VEHICLE_CONDITION_PARTS.map((part) => {
     const status = normalizeVehicleConditionStatus(map[part.key]);
-    const statusClass = status ? getVehicleConditionStatusClass(status) : "unmarked";
+    // İşaretlenmeyen parçalar "orijinal" (yeşil) olarak kabul edilir
+    const effectiveStatus = status || "ORIGINAL";
+    const statusClass = getVehicleConditionStatusClass(effectiveStatus);
     const partClass = `part-${part.key}`;
-    const shouldShowCode = Boolean(status);
-    const code = status ? getVehicleConditionStatusCode(status) : "";
+    const shouldShowCode = true; // Orijinal kodunu da göster (O)
+    const code = getVehicleConditionStatusCode(effectiveStatus);
     const pos = VEHICLE_CONDITION_TEXT_POSITIONS[part.key] || [200, 250];
     const path = VEHICLE_CONDITION_PART_PATHS[part.key] || "";
     const offset = layout[part.key] || { x: 0, y: 0 };

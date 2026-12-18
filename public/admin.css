@@ -837,6 +837,21 @@ body.modalOpen {
   color: #0f7a4d;
 }
 
+.miniBtn.primary {
+  border: 1px solid #0b4cc4;
+  background: linear-gradient(135deg, #0b4cc4 0%, #083987 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(11, 76, 196, 0.28);
+}
+.miniBtn.primary:hover {
+  background: linear-gradient(135deg, #0f5ad8 0%, #0a42a6 100%);
+  box-shadow: 0 4px 14px rgba(11, 76, 196, 0.35);
+}
+.miniBtn.primary:focus-visible {
+  outline: 2px solid #2f7dd8;
+  outline-offset: 2px;
+}
+
 .miniBtn.busy {
   opacity: 0.68;
   cursor: wait;
@@ -1009,7 +1024,7 @@ th {
   padding: 0;
   font: inherit;
   font-weight: 800;
-  color: var(--accent);
+  color: var(--text);
   text-align: left;
   cursor: pointer;
 }
