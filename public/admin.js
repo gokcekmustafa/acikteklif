@@ -1393,6 +1393,9 @@ function renderTabs() {
         settings: permissions["settings.manage"] === true,
         logs: permissions["audit.view"] === true,
     };
+    const hasAllowedSection = buttons.some((button) => allowed[String(button.dataset.tab || "")]);
+    byId("sideTitle").classList.toggle("hide", !hasAllowedSection);
+    elements.tabs.classList.toggle("hide", !hasAllowedSection);
     if (!allowed[state.activeTab]) {
         state.activeTab = buttons.find((button) => allowed[String(button.dataset.tab || "")])?.dataset.tab || "";
     }

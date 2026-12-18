@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="./admin.css?v=20261218-2">
-  <script src="./admin.js?v=20261218-2" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261218-3">
+  <script src="./admin.js?v=20261218-3" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -31,8 +31,8 @@
 
     <section class="workspace">
       <aside class="sideNav">
-        <div class="sideTitle">Yönetim Başlıkları</div>
-        <nav class="tabs vertical" id="tabs">
+        <div class="sideTitle hide" id="sideTitle">Yönetim Başlıkları</div>
+        <nav class="tabs vertical hide" id="tabs">
           <button class="tabBtn active" data-tab="users"><i class="fas fa-users"></i> Kullanıcı Yönetimi</button>
           <button class="tabBtn" data-tab="catalog"><i class="fas fa-layer-group"></i> Ürün Kategori</button>
           <button class="tabBtn" data-tab="auctions"><i class="fas fa-gavel"></i> İhale Yönetimi</button>
@@ -57,7 +57,7 @@
         </section>
 
         <section class="toolbar">
-          <div class="inputWrap">
+          <div class="inputWrap hide">
             <i class="fas fa-magnifying-glass"></i>
             <input type="search" id="searchInput" placeholder="Kullanıcı ara (e-posta / ad)">
           </div>
@@ -67,7 +67,7 @@
 
         <div class="emptyState hide" id="noAdminSections">Yönetim panelinde kullanabileceğiniz bir bölüm yok. Süper yöneticiyle iletişime geçin.</div>
 
-        <section class="panel" id="panelUsers">
+        <section class="panel hide" id="panelUsers">
           <div id="userListView">
             <div class="usersListViewHead">
               <div>
