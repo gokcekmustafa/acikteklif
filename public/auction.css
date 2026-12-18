@@ -290,7 +290,8 @@ body {
 }
 
 .legendDot.original {
-  background: #f4f7fc;
+  background: #2e9e63;
+  border-color: #237c4d;
 }
 
 .legendDot.local_painted {
@@ -357,6 +358,7 @@ body {
   pointer-events: all;
   vector-effect: non-scaling-stroke;
   shape-rendering: auto;
+  fill: rgba(0, 0, 0, 0.001);
 }
 
 .conditionSvgPart.part-sol_on_kapi path,
@@ -382,9 +384,13 @@ body {
   font-size: 15px;
 }
 
-.conditionSvgPart.original path {
+.conditionSvgPart.unmarked path {
   fill: rgba(0, 0, 0, 0.001);
   stroke: rgba(0, 0, 0, 0);
+}
+
+.conditionSvgPart.original path {
+  fill: #2e9e63;
 }
 
 .conditionSvgPart.local_painted path {

@@ -679,6 +679,7 @@ body.modalOpen {
   pointer-events: all;
   vector-effect: non-scaling-stroke;
   shape-rendering: auto;
+  fill: rgba(0, 0, 0, 0.001);
 }
 
 .conditionSvgPart.part-sol_on_kapi path,
@@ -722,14 +723,18 @@ body.modalOpen {
   font-size: 15px;
 }
 
-.conditionSvgPart.original path {
+.conditionSvgPart.unmarked:not(.is-layout-selected) path {
   fill: rgba(0, 0, 0, 0.001);
   stroke: rgba(0, 0, 0, 0);
 }
 
-.conditionSvgInteractive .conditionSvgPart.original:hover path {
+.conditionSvgInteractive .conditionSvgPart.unmarked:not(.is-layout-selected):hover path {
   fill: rgba(63, 121, 191, 0.2);
   stroke: rgba(63, 121, 191, 0.65);
+}
+
+.conditionSvgPart.original path {
+  fill: #2e9e63;
 }
 
 .conditionSvgPart.local_painted path {

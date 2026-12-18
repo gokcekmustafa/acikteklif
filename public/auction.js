@@ -300,10 +300,11 @@ function renderVehicleConditionMap() {
     const scale = normalizeVehicleConditionScale(state.vehicleConditionScale);
     state.vehicleConditionScale = scale;
     const partsMarkup = VEHICLE_CONDITION_PARTS.map((part) => {
-        const status = map[part.key] || VEHICLE_CONDITION_DEFAULT_STATUS;
-        const statusClass = getVehicleConditionStatusClass(status);
+        const status = normalizeVehicleConditionStatus(map[part.key]);
+        const statusClass = status ? getVehicleConditionStatusClass(status) : "unmarked";
         const partClass = `part-${part.key}`;
-        const shouldShowCode = true;
+        const shouldShowCode = Boolean(status);
+        const code = status ? getVehicleConditionStatusCode(status) : "";
         const pos = VEHICLE_CONDITION_TEXT_POSITIONS[part.key] || [200, 250];
         const path = VEHICLE_CONDITION_PART_PATHS[part.key] || "";
         const offset = layout[part.key] || { x: 0, y: 0 };
@@ -312,7 +313,7 @@ function renderVehicleConditionMap() {
       <g class="conditionSvgPart ${statusClass} ${partClass}" data-part-key="${part.key}"${transform}>
         <path d="${path}" fill-rule="evenodd" clip-rule="evenodd"></path>
         ${shouldShowCode
-            ? `<text class="conditionCode ${getVehicleConditionStatusCode(status).length > 1 ? "is-long" : "is-short"}" x="${Number(pos[0])}" y="${Number(pos[1])}" text-anchor="middle" dominant-baseline="middle" text-rendering="geometricPrecision">${escapeHtml(getVehicleConditionStatusCode(status))}</text>`
+            ? `<text class="conditionCode ${code.length > 1 ? "is-long" : "is-short"}" x="${Number(pos[0])}" y="${Number(pos[1])}" text-anchor="middle" dominant-baseline="middle" text-rendering="geometricPrecision">${escapeHtml(code)}</text>`
             : ""}
       </g>
     `;
@@ -391,7 +392,7 @@ function normalizeVehicleConditionMap(input) {
     const out = {};
     for (const part of VEHICLE_CONDITION_PARTS) {
         const normalizedStatus = normalizeVehicleConditionStatus(source[part.key]);
-        if (!normalizedStatus || normalizedStatus === VEHICLE_CONDITION_DEFAULT_STATUS)
+        if (!normalizedStatus)
             continue;
         out[part.key] = normalizedStatus;
     }

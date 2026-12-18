@@ -169,10 +169,11 @@ const state: any = {
   auctionExpertiseFiles: [],
   auctionDocumentFiles: [],
   auctionVehicleConditionMap: {},
-  auctionVehicleConditionSelectedStatus: VEHICLE_CONDITION_DEFAULT_STATUS,
+  auctionVehicleConditionSelectedStatus: null,
   auctionVehicleConditionLayout: createDefaultVehicleConditionLayout(),
   auctionVehicleConditionScale: VEHICLE_CONDITION_SCALE_DEFAULT,
   auctionVehicleConditionSelectedPart: VEHICLE_CONDITION_PARTS[0]?.key || "",
+  auctionVehicleConditionPartPicked: false,
   auctionVehicleConditionStep: 2,
   auctionVehicleConditionLayoutSaveTimer: null as any,
   auctionVehicleConditionLayoutSaving: false,
@@ -1161,6 +1162,10 @@ function bindAuctionEvents() {
     const nextStatus = normalizeVehicleConditionStatusKey(btn.dataset.conditionStatus);
     if (!nextStatus) return;
     state.auctionVehicleConditionSelectedStatus = nextStatus;
+    const selectedPart = String(state.auctionVehicleConditionSelectedPart || "");
+    if (state.auctionVehicleConditionPartPicked && isVehicleConditionPartKey(selectedPart)) {
+      setVehicleConditionPartStatus(selectedPart, nextStatus);
+    }
     renderAuctionVehicleConditionMap();
   });
 
@@ -1170,15 +1175,20 @@ function bindAuctionEvents() {
     const partKey = String((partNode as any).dataset?.partKey || "").trim();
     if (!isVehicleConditionPartKey(partKey)) return;
     state.auctionVehicleConditionSelectedPart = partKey;
-    const selectedStatus = normalizeVehicleConditionStatusKey(state.auctionVehicleConditionSelectedStatus) || VEHICLE_CONDITION_DEFAULT_STATUS;
-    setVehicleConditionPartStatus(partKey, selectedStatus);
+    state.auctionVehicleConditionPartPicked = true;
+    const selectedStatus = normalizeVehicleConditionStatusKey(state.auctionVehicleConditionSelectedStatus);
+    if (selectedStatus) {
+      setVehicleConditionPartStatus(partKey, selectedStatus);
+    }
     renderAuctionVehicleConditionMap();
   });
 
   elements.auctionVehicleConditionResetBtn.addEventListener("click", () => {
     state.auctionVehicleConditionMap = {};
+    state.auctionVehicleConditionSelectedStatus = null;
+    state.auctionVehicleConditionPartPicked = false;
     renderAuctionVehicleConditionMap();
-    setStatus("Kaporta haritasi orijinal duruma cekildi.", "ok");
+    setStatus("Kaporta haritasi temizlendi.", "ok");
   });
 
   if (
@@ -1200,6 +1210,7 @@ function bindAuctionEvents() {
       const nextPart = String(elements.auctionVehicleConditionPartSelect.value || "");
       if (!isVehicleConditionPartKey(nextPart)) return;
       state.auctionVehicleConditionSelectedPart = nextPart;
+      state.auctionVehicleConditionPartPicked = false;
       syncVehicleConditionLayoutControls();
       renderAuctionVehicleConditionMap();
     });
@@ -2879,7 +2890,8 @@ function fillAuctionForm(auction: any) {
   state.auctionVehicleConditionMap = normalizeVehicleConditionMap(
     auction.vehicle_condition_map_json || auction.vehicle_condition_map || auction.vehicleConditionMap || {}
   );
-  state.auctionVehicleConditionSelectedStatus = VEHICLE_CONDITION_DEFAULT_STATUS;
+  state.auctionVehicleConditionSelectedStatus = null;
+  state.auctionVehicleConditionPartPicked = false;
   renderAuctionVehicleConditionMap();
   syncVehicleConditionLayoutControls();
   fillVehicleExpertiseMetaForm(
@@ -3241,7 +3253,8 @@ function resetAuctionForm() {
   elements.auctionVehicleEnginePowerInput.value = "";
   elements.auctionVehicleDriveTypeInput.value = "";
   state.auctionVehicleConditionMap = {};
-  state.auctionVehicleConditionSelectedStatus = VEHICLE_CONDITION_DEFAULT_STATUS;
+  state.auctionVehicleConditionSelectedStatus = null;
+  state.auctionVehicleConditionPartPicked = false;
   if (!isVehicleConditionPartKey(String(state.auctionVehicleConditionSelectedPart || ""))) {
     state.auctionVehicleConditionSelectedPart = VEHICLE_CONDITION_PARTS[0]?.key || "";
   }
@@ -3728,8 +3741,7 @@ function renderAuctionFileList(mode: "expertise" | "document") {
 }
 
 function renderAuctionVehicleConditionMap() {
-  const selectedStatus =
-    normalizeVehicleConditionStatusKey(state.auctionVehicleConditionSelectedStatus) || VEHICLE_CONDITION_DEFAULT_STATUS;
+  const selectedStatus = normalizeVehicleConditionStatusKey(state.auctionVehicleConditionSelectedStatus);
   state.auctionVehicleConditionSelectedStatus = selectedStatus;
   const map = normalizeVehicleConditionMap(state.auctionVehicleConditionMap || {});
   state.auctionVehicleConditionMap = map;
@@ -3746,15 +3758,16 @@ function renderAuctionVehicleConditionMap() {
   ) as HTMLButtonElement[];
   for (const button of statusButtons) {
     const key = normalizeVehicleConditionStatusKey(button.dataset.conditionStatus);
-    button.classList.toggle("active", key === selectedStatus);
+    button.classList.toggle("active", !!selectedStatus && key === selectedStatus);
   }
 
   const partsMarkup = VEHICLE_CONDITION_PARTS.map((part) => {
-    const status = map[part.key] || VEHICLE_CONDITION_DEFAULT_STATUS;
-    const statusClass = getVehicleConditionStatusClass(status);
+    const status = normalizeVehicleConditionStatusKey(map[part.key]);
+    const statusClass = status ? getVehicleConditionStatusClass(status) : "unmarked";
+    const statusLabel = status ? getVehicleConditionStatusLabel(status) : "Isaretlenmedi";
     const partClass = `part-${part.key}`;
-    const shouldShowCode = true;
-    const code = getVehicleConditionStatusCode(status);
+    const shouldShowCode = Boolean(status);
+    const code = status ? getVehicleConditionStatusCode(status) : "";
     const pos = VEHICLE_CONDITION_TEXT_POSITIONS[part.key] || [200, 250];
     const path = VEHICLE_CONDITION_PART_PATHS[part.key] || "";
     const offset = layout[part.key] || { x: 0, y: 0 };
@@ -3763,7 +3776,7 @@ function renderAuctionVehicleConditionMap() {
     return `
       <g class="conditionSvgPart ${statusClass} ${selectedClass} ${partClass}" data-part-key="${part.key}" role="button" aria-label="${escapeHtml(
       part.label
-    )} ${escapeHtml(getVehicleConditionStatusLabel(status))}"${transform}>
+    )} ${escapeHtml(statusLabel)}"${transform}>
         <path d="${path}" fill-rule="evenodd" clip-rule="evenodd"></path>
         ${shouldShowCode
           ? `<text class="conditionCode ${code.length > 1 ? "is-long" : "is-short"}" x="${Number(pos[0])}" y="${Number(
@@ -3819,7 +3832,7 @@ function normalizeVehicleConditionMap(input: any): VehicleConditionMap {
   const out: VehicleConditionMap = {};
   for (const part of VEHICLE_CONDITION_PARTS) {
     const normalizedStatus = normalizeVehicleConditionStatusKey(source[part.key]);
-    if (!normalizedStatus || normalizedStatus === VEHICLE_CONDITION_DEFAULT_STATUS) continue;
+    if (!normalizedStatus) continue;
     out[part.key] = normalizedStatus;
   }
   return out;
@@ -4001,11 +4014,7 @@ function queueVehicleConditionLayoutAutosave() {
 
 function setVehicleConditionPartStatus(partKey: VehicleConditionPartKey, status: VehicleConditionStatusKey) {
   const nextMap = normalizeVehicleConditionMap(state.auctionVehicleConditionMap || {});
-  if (status === VEHICLE_CONDITION_DEFAULT_STATUS) {
-    delete nextMap[partKey];
-  } else {
-    nextMap[partKey] = status;
-  }
+  nextMap[partKey] = status;
   state.auctionVehicleConditionMap = nextMap;
 }
 

@@ -4523,7 +4523,7 @@ function normalizeVehicleConditionMapInput(rawInput: any) {
   const out: Record<string, "ORIGINAL" | "LOCAL_PAINTED" | "PAINTED" | "CHANGED"> = {};
   for (const partKey of VEHICLE_CONDITION_PART_KEYS) {
     const normalized = normalizeVehicleConditionStatusValue(source[partKey]);
-    if (!normalized || normalized === "ORIGINAL") continue;
+    if (!normalized) continue;
     out[partKey] = normalized;
   }
   return out;
