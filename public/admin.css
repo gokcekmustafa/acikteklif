@@ -409,6 +409,9 @@ body.modalOpen {
 
 .addAction {
   display: inline-flex;
+  box-sizing: border-box;
+  width: 140px;
+  flex: 0 0 140px;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -1010,6 +1013,9 @@ th {
 }
 
 .usersListViewHead {
+  width: 100%;
+  max-width: 980px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1031,6 +1037,8 @@ th {
 }
 
 .userTableWrap {
+  width: 100%;
+  box-sizing: border-box;
   max-width: 980px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -1797,19 +1805,4 @@ th {
 .toolbar .inputWrap:has(#searchInput) {
   flex: 0 1 460px;
   width: 100%;
-}
-
-.topActions .ghostBtn,
-#openAssistantFormBtn {
-  box-sizing: border-box;
-  width: 156px;
-  height: 38px;
-  min-height: 38px;
-  padding: 0 8px;
-  font-size: 0.84rem;
-  gap: 6px;
-}
-
-#openAssistantFormBtn.hide {
-  display: none;
 }
