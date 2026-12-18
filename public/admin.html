@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="./admin.css?v=20261218-1">
-  <script src="./admin.js?v=20261218-1" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261218-2">
+  <script src="./admin.js?v=20261218-2" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -68,11 +68,45 @@
         <div class="emptyState hide" id="noAdminSections">Yönetim panelinde kullanabileceğiniz bir bölüm yok. Süper yöneticiyle iletişime geçin.</div>
 
         <section class="panel" id="panelUsers">
-          <div class="usersLayout">
-            <aside class="usersMaster">
-              <div class="usersMasterTitle">Kullanıcılar</div>
-              <button class="miniBtn success hide" id="openAssistantFormBtn" type="button">Kullanıcı ekle</button>
-              <form id="assistantForm" class="assistantForm hide">
+          <div id="userListView">
+            <div class="usersListViewHead">
+              <div>
+                <div class="usersMasterTitle">Kullanıcılar</div>
+                <p class="assistantHint hide" id="assistantHint">Rol ve yetkileri düzenlemek için kullanıcı adına tıklayın.</p>
+              </div>
+              <button class="miniBtn success hide" id="openAssistantFormBtn" type="button"><i class="fas fa-plus"></i> Yeni Kullanıcı Ekle</button>
+            </div>
+            <div class="userTableWrap">
+              <table class="userTable">
+                <thead>
+                  <tr>
+                    <th>Ad Soyad</th>
+                    <th>E-posta</th>
+                    <th>Rol</th>
+                    <th>Durum</th>
+                    <th>Kayıt Tarihi</th>
+                  </tr>
+                </thead>
+                <tbody id="userList"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="userDetailView" class="hide">
+            <div class="userDetailToolbar">
+              <button class="miniBtn" id="userDetailBackBtn" type="button"><i class="fas fa-arrow-left"></i> Kullanıcı Listesi</button>
+            </div>
+            <article class="usersDetail" id="userDetail"></article>
+          </div>
+
+          <div class="userCreateModal hide" id="assistantFormModal" role="dialog" aria-modal="true" aria-labelledby="assistantFormTitle">
+            <div class="userCreateModalBackdrop" data-action="close-user-modal"></div>
+            <article class="panelCard userCreateModalCard">
+              <div class="panelHead">
+                <h3 id="assistantFormTitle">Yeni Kullanıcı Ekle</h3>
+                <button class="miniBtn" id="closeAssistantFormBtn" type="button">Kapat</button>
+              </div>
+              <form id="assistantForm" class="assistantForm">
                 <label>Ad soyad <input name="name" type="text" maxlength="100" autocomplete="name" required></label>
                 <label>E-posta <input name="email" type="email" autocomplete="email" required></label>
                 <label>Şifre <input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
@@ -88,10 +122,7 @@
                   <button class="miniBtn" id="cancelAssistantFormBtn" type="button">Vazgeç</button>
                 </div>
               </form>
-              <p class="assistantHint hide" id="assistantHint">Yeni kullanıcı oluşturabilir veya mevcut bir kullanıcının rolünü değiştirebilirsiniz. Yardımcı yöneticilerin yetkilerini kişi bazında açıp kapatabilirsiniz.</p>
-              <div class="userList" id="userList"></div>
-            </aside>
-            <article class="usersDetail" id="userDetail"></article>
+            </article>
           </div>
         </section>
 

@@ -161,6 +161,7 @@ const state: any = {
   currentUser: null,
   users: [],
   selectedUserId: "",
+  userDetailOpen: false,
   groups: [],
   categories: [],
   auctions: [],
@@ -584,10 +585,6 @@ function applyBootstrapPayload(data: any) {
   if (!isVehicleConditionPartKey(String(state.auctionVehicleConditionSelectedPart || ""))) {
     state.auctionVehicleConditionSelectedPart = VEHICLE_CONDITION_PARTS[0]?.key || "";
   }
-  const hasSelectedUser = state.users.some((user: any) => String(user.id || "") === String(state.selectedUserId || ""));
-  if (!hasSelectedUser) {
-    state.selectedUserId = state.users[0] ? String(state.users[0].id || "") : "";
-  }
 
   const who = state.currentUser
     ? `${state.currentUser.name || "Yonetici"} (${state.currentUser.email || "-"})`
@@ -607,6 +604,7 @@ function bindEvents() {
 
   elements.searchInput.addEventListener("input", () => {
     state.query = String(elements.searchInput.value || "").trim().toLowerCase();
+    state.userDetailOpen = false;
     renderUsers();
   });
   elements.catalogSearchInput.addEventListener("input", () => {
@@ -638,15 +636,32 @@ function bindEvents() {
 function bindUserEvents() {
   const openAssistantBtn = byId("openAssistantFormBtn") as HTMLButtonElement;
   const assistantForm = byId("assistantForm") as HTMLFormElement;
-  openAssistantBtn.addEventListener("click", () => {
-    assistantForm.classList.remove("hide");
-    openAssistantBtn.classList.add("hide");
-    (assistantForm.elements.namedItem("name") as HTMLInputElement).focus();
-  });
-  byId("cancelAssistantFormBtn").addEventListener("click", () => {
+  const assistantModal = byId("assistantFormModal") as HTMLElement;
+  const closeAssistantModal = () => {
     assistantForm.reset();
-    assistantForm.classList.add("hide");
-    openAssistantBtn.classList.remove("hide");
+    assistantModal.classList.add("hide");
+    if (elements.auctionModal?.classList.contains("hide") && elements.auctionBidsModal?.classList.contains("hide")) {
+      document.body.classList.remove("modalOpen");
+    }
+  };
+  openAssistantBtn.addEventListener("click", () => {
+    if (state.currentUser?.role !== ROLE_ADMIN) return;
+    assistantForm.reset();
+    assistantModal.classList.remove("hide");
+    document.body.classList.add("modalOpen");
+    (assistantForm.elements.namedItem("name") as HTMLInputElement | null)?.focus();
+  });
+  byId("cancelAssistantFormBtn").addEventListener("click", closeAssistantModal);
+  byId("closeAssistantFormBtn").addEventListener("click", closeAssistantModal);
+  assistantModal.addEventListener("click", (event: any) => {
+    const target = event.target as HTMLElement;
+    if (!target.closest("[data-action='close-user-modal']")) return;
+    closeAssistantModal();
+  });
+  document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    if (assistantModal.classList.contains("hide")) return;
+    closeAssistantModal();
   });
   assistantForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -662,12 +677,11 @@ function bindUserEvents() {
           role: data.get("role"),
         },
       });
-      assistantForm.reset();
-      assistantForm.classList.add("hide");
-      openAssistantBtn.classList.remove("hide");
+      closeAssistantModal();
       state.query = "";
       elements.searchInput.value = "";
       state.selectedUserId = String(result.id || "");
+      state.userDetailOpen = true;
       await loadUsers();
       renderUsers();
       renderStats();
@@ -675,25 +689,20 @@ function bindUserEvents() {
     });
   });
 
-  elements.userList.addEventListener("click", async (event: any) => {
-    const target = event.target as HTMLElement;
-    const selectItem = target.closest("[data-action='select-user']") as HTMLElement | null;
-    if (!selectItem) return;
-    const userId = String(selectItem.dataset.userId || "");
-    if (!userId) return;
-    state.selectedUserId = userId;
+  byId("userDetailBackBtn").addEventListener("click", () => {
+    state.userDetailOpen = false;
+    state.selectedUserId = "";
     renderUsers();
   });
 
-  elements.userList.addEventListener("keydown", (event: any) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
+  elements.userList.addEventListener("click", async (event: any) => {
     const target = event.target as HTMLElement;
-    const selectItem = target.closest("[data-action='select-user']") as HTMLElement | null;
+    const selectItem = target.closest("[data-action='open-user']") as HTMLElement | null;
     if (!selectItem) return;
-    event.preventDefault();
     const userId = String(selectItem.dataset.userId || "");
     if (!userId) return;
     state.selectedUserId = userId;
+    state.userDetailOpen = true;
     renderUsers();
   });
 
@@ -758,6 +767,7 @@ function bindUserEvents() {
       await safeAction(actionBtn, async () => {
         await apiFetch(`/api/admin/users/${encodeURIComponent(userId)}`, { method: "DELETE" });
         state.selectedUserId = "";
+        state.userDetailOpen = false;
         await loadUsers();
         renderUsers();
         renderStats();
@@ -1594,43 +1604,52 @@ function renderStats() {
 
 function renderUsers() {
   const isSuperAdmin = state.currentUser?.role === ROLE_ADMIN;
-  const assistantForm = byId("assistantForm") as HTMLFormElement;
-  if (!isSuperAdmin) {
-    assistantForm.reset();
-    assistantForm.classList.add("hide");
-  }
-  byId("openAssistantFormBtn").classList.toggle("hide", !isSuperAdmin || !assistantForm.classList.contains("hide"));
-  byId("assistantHint").classList.toggle("hide", !isSuperAdmin);
+  const openAssistantBtn = byId("openAssistantFormBtn") as HTMLButtonElement | null;
+  const assistantHint = byId("assistantHint") as HTMLElement | null;
+  const userListView = byId("userListView") as HTMLElement | null;
+  const userDetailView = byId("userDetailView") as HTMLElement | null;
+  openAssistantBtn?.classList.toggle("hide", !isSuperAdmin);
+  assistantHint?.classList.toggle("hide", !isSuperAdmin);
+
   const users = filterUsers(state.users, state.query);
-  if (users.length < 1) {
-    elements.userList.innerHTML = '<div class="emptyState">Filtreye uygun kullanici bulunamadi.</div>';
-    elements.userDetail.innerHTML = '<div class="usersDetailEmpty">Kullanici secildiginde yetki ayarlari burada gorunur.</div>';
+  const selectedUserId = String(state.selectedUserId || "");
+  const selected = users.find((user: any) => String(user.id || "") === selectedUserId) || null;
+  const showDetail = state.userDetailOpen === true && !!selected;
+  if (state.userDetailOpen && !selected) {
+    state.userDetailOpen = false;
+  }
+
+  if (!showDetail) {
+    userListView?.classList.remove("hide");
+    userDetailView?.classList.add("hide");
+    elements.userDetail.innerHTML = "";
+    elements.userList.innerHTML = users.length
+      ? users.map((user: any) => renderUserListItem(user)).join("")
+      : '<tr><td colspan="5" class="userTableEmpty">Filtreye uygun kullanıcı bulunamadı.</td></tr>';
     return;
   }
 
-  const selectedUserId = String(state.selectedUserId || "");
-  const selectedExists = users.some((user: any) => String(user.id || "") === selectedUserId);
-  if (!selectedExists) {
-    state.selectedUserId = String(users[0].id || "");
-  }
-
-  const selected = users.find((user: any) => String(user.id || "") === String(state.selectedUserId || "")) || users[0];
-  elements.userList.innerHTML = users
-    .map((user: any) => renderUserListItem(user, String(user.id || "") === String(state.selectedUserId || "")))
-    .join("");
+  userListView?.classList.add("hide");
+  userDetailView?.classList.remove("hide");
   elements.userDetail.innerHTML = renderUserDetail(selected);
   loadUserMembershipInfo(String(selected.id || ""));
 }
 
-function renderUserListItem(user: any, isSelected: boolean) {
-  const statusText = user.status === "pending" ? "Onay Bekliyor" : user.isDisabled ? "Pasif" : "Aktif";
-  const statusClass = user.status === "pending" ? "pending" : user.isDisabled ? "" : "";
+function renderUserListItem(user: any) {
+  const role = normalizeRole(user.role);
+  const isPending = user.status === "pending";
+  const statusText = isPending ? "Onay Bekliyor" : user.isDisabled ? "Pasif" : "Aktif";
+  const statusClass = isPending ? "warn" : user.isDisabled ? "danger" : "ok";
   return `
-    <div class="userListItem ${isSelected ? "active" : ""}" data-action="select-user" data-user-id="${escapeHtml(user.id || "")}" role="button" tabindex="0">
-      <div class="userLineTop">${escapeHtml(user.name || "Isimsiz")}</div>
-      <div class="userLineMeta">${escapeHtml(user.email || "-")}</div>
-      <div class="userLineMeta">${userRoleLabel(normalizeRole(user.role))} | <span class="${statusClass}">${statusText}</span></div>
-    </div>
+    <tr class="userTableRow">
+      <td class="userNameCell">
+        <button type="button" class="userNameLink" data-action="open-user" data-user-id="${escapeHtml(user.id || "")}">${escapeHtml(user.name || "İsimsiz")}</button>
+      </td>
+      <td class="userEmailCell">${escapeHtml(user.email || "-")}</td>
+      <td><span class="badge role-${role}">${userRoleLabel(role)}</span></td>
+      <td><span class="badge ${statusClass}">${statusText}</span></td>
+      <td class="userDateCell">${formatDate(user.createdAt)}</td>
+    </tr>
   `;
 }
 

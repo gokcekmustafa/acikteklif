@@ -932,26 +932,13 @@ th {
   border-color: #f2d2a9;
 }
 
-.userList {
-  display: grid;
-  gap: 2px;
-  max-height: 640px;
-  overflow: auto;
-  padding-right: 2px;
-}
-
-.usersLayout {
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+.userListViewHead {
+  max-width: 980px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 12px;
-}
-
-.usersMaster,
-.usersDetail {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 14px;
+  margin-bottom: 10px;
 }
 
 .usersMasterTitle {
@@ -960,7 +947,139 @@ th {
   color: #4a6488;
   letter-spacing: 0.03em;
   text-transform: uppercase;
+  margin-bottom: 0;
+}
+
+.userListViewHead .assistantHint {
+  margin: 3px 0 0;
+}
+
+.userTableWrap {
+  max-width: 980px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+.userTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.userTable th {
+  padding: 8px 12px;
+  text-align: left;
+  white-space: nowrap;
+  background: #f3f7fe;
+  color: #4a6488;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border-bottom: 1px solid var(--line);
+}
+
+.userTable td {
+  padding: 7px 12px;
+  vertical-align: middle;
+  border-bottom: 1px solid #e8eef7;
+}
+
+.userTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.userTable tbody tr:hover {
+  background: #f8fbff;
+}
+
+.userNameCell {
+  min-width: 160px;
+}
+
+.userNameLink {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 800;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+
+.userNameLink:hover {
+  text-decoration: underline;
+}
+
+.userNameLink:focus-visible {
+  outline: 2px solid #2f7dd8;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.userEmailCell {
+  color: var(--muted);
+}
+
+.userDateCell {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.userTable td .badge {
+  white-space: nowrap;
+}
+
+.userTableEmpty {
+  padding: 20px 12px !important;
+  text-align: center;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+#userDetailView {
+  max-width: 980px;
+}
+
+.userDetailToolbar {
   margin-bottom: 10px;
+}
+
+.usersDetail {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.userCreateModal {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 18px;
+}
+
+.userCreateModalBackdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 20, 38, 0.52);
+  backdrop-filter: blur(2px);
+}
+
+.userCreateModalCard {
+  position: relative;
+  width: min(460px, 100%);
+  margin-top: 8vh;
+  box-shadow: 0 24px 60px rgba(10, 24, 45, 0.3);
+}
+
+.userCreateModalCard .assistantForm {
+  margin: 0;
 }
 
 .assistantForm {
@@ -991,6 +1110,7 @@ th {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+  margin-top: 2px;
 }
 
 .assistantHint {
@@ -1002,53 +1122,6 @@ th {
 
 .assistantForm.hide {
   display: none;
-}
-
-.userListItem {
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 9px 10px;
-  text-align: left;
-  font-family: inherit;
-  cursor: pointer;
-  display: grid;
-  gap: 2px;
-  user-select: none;
-}
-
-.userListItem:hover {
-  border-color: #d2ddef;
-  background: #f8fbff;
-}
-
-.userListItem.active {
-  border-color: #bdd0ef;
-  background: #edf3ff;
-  box-shadow: 0 0 0 1px rgba(13, 73, 186, 0.15);
-}
-
-.userListItem:focus-visible {
-  outline: 2px solid #2f7dd8;
-  outline-offset: 1px;
-}
-
-.userLineTop {
-  font-size: 0.9rem;
-  font-weight: 800;
-  color: #112949;
-}
-
-.userLineMeta {
-  font-size: 0.76rem;
-  color: var(--muted);
-}
-
-.usersDetailEmpty {
-  min-height: 230px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  font-weight: 700;
 }
 
 .userDetailHead {
@@ -1494,10 +1567,6 @@ th {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .usersLayout {
-    grid-template-columns: 1fr;
-  }
-
   .passwordGrid {
     grid-template-columns: 1fr;
   }
@@ -1567,6 +1636,14 @@ th {
 
   .auctionModalCard {
     max-height: calc(100vh - 20px);
+  }
+
+  .userCreateModal {
+    padding: 10px;
+  }
+
+  .userCreateModalCard {
+    margin-top: 4vh;
   }
 
   .bidSummaryGrid {
