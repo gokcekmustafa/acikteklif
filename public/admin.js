@@ -213,7 +213,6 @@ const elements = {
     refreshBtn: byId("refreshBtn"),
     searchInput: byId("searchInput"),
     sessionBox: byId("sessionBox"),
-    statusLine: byId("statusLine"),
     tabs: byId("tabs"),
     panelUsers: byId("panelUsers"),
     panelCatalog: byId("panelCatalog"),
@@ -492,11 +491,9 @@ async function init() {
     if (extraEquipmentSection)
         extraEquipmentSection.classList.add("hide");
     markRequiredAuctionLabels();
-    setStatus("Veriler yukleniyor...", "warn");
     await bootstrapData();
     bindEvents();
     renderAll();
-    setStatus("Yonetim paneli hazir.", "ok");
 }
 async function bootstrapData() {
     const data = await apiFetch("/api/admin/bootstrap");
@@ -531,10 +528,8 @@ function applyBootstrapPayload(data) {
 function bindEvents() {
     elements.refreshBtn.addEventListener("click", async () => {
         await safeAction(elements.refreshBtn, async () => {
-            setStatus("Veriler yenileniyor...", "warn");
             await reloadAll();
             renderAll();
-            setStatus("Veriler guncellendi.", "ok");
         });
     });
     elements.searchInput.addEventListener("input", () => {
@@ -993,7 +988,6 @@ function bindAuctionEvents() {
     elements.openAuctionFormBtn.addEventListener("click", () => {
         resetAuctionForm();
         showAuctionForm();
-        setStatus("Yeni ihale penceresi acildi.", "ok");
     });
     elements.auctionFormCloseBtn.addEventListener("click", () => {
         hideAuctionForm();
@@ -1328,7 +1322,6 @@ function bindAuctionEvents() {
             state.activeTab = "auctions";
             renderTabs();
             updateFormHeadings();
-            setStatus("Ihale duzenleme penceresi acildi.", "ok");
             return;
         }
         if (action === "view-auction-bids") {
@@ -1337,7 +1330,6 @@ function bindAuctionEvents() {
                 state.auctionBidHistory = data;
                 renderAuctionBidHistoryModal();
                 showAuctionBidsModal();
-                setStatus("Ihale teklif listesi acildi.", "ok");
             });
             return;
         }
@@ -4197,11 +4189,22 @@ function updateFormHeadings() {
     elements.auctionFormTitle.textContent = isEditingAuction ? "Ihale Duzenle" : "Ihale Ekle";
     elements.auctionSaveBtn.textContent = isEditingAuction ? "Guncelle" : "Kaydet";
 }
+let noticeTimer;
 function setStatus(text, kind) {
-    elements.statusLine.className = "statusLine";
-    if (kind)
-        elements.statusLine.classList.add(kind);
-    elements.statusLine.textContent = text || "";
+    // Routine success messages do not occupy space in the workspace.
+    if (!text || kind === "ok" || !kind)
+        return;
+    let notice = document.getElementById("adminNotice");
+    if (!notice) {
+        notice = document.createElement("div");
+        notice.id = "adminNotice";
+        document.body.appendChild(notice);
+    }
+    notice.className = `adminNotice ${kind}`;
+    notice.setAttribute("role", kind === "error" ? "alert" : "status");
+    notice.textContent = text;
+    window.clearTimeout(noticeTimer);
+    noticeTimer = window.setTimeout(() => notice?.remove(), kind === "error" ? 9000 : 5000);
 }
 async function safeAction(control, handler, options = {}) {
     const prevDisabled = control.disabled === true;
