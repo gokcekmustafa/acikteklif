@@ -350,8 +350,8 @@ body {
 }
 
 .conditionSvgPart path {
-  stroke: #e3e6ec;
-  stroke-width: 2.4;
+  stroke: transparent;
+  stroke-width: 0.05;
   stroke-linejoin: round;
   stroke-linecap: round;
   transition: fill 120ms ease;

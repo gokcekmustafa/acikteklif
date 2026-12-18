@@ -1160,17 +1160,11 @@ function bindAuctionEvents() {
 
   elements.auctionVehicleConditionToolbar.addEventListener("click", (event: any) => {
     const btn = event.target.closest("button[data-condition-status]") as HTMLButtonElement | null;
-    if (!btn) return;
+    if (!btn || btn.disabled) return;
     const nextStatus = normalizeVehicleConditionStatusKey(btn.dataset.conditionStatus);
-    if (!nextStatus) return;
-    state.auctionVehicleConditionSelectedStatus = nextStatus;
-    const selectedPart = String(state.auctionVehicleConditionSelectedPart || "");
-    if (state.auctionVehicleConditionPartPicked && isVehicleConditionPartKey(selectedPart)) {
-      setVehicleConditionPartStatus(selectedPart, nextStatus);
-      // Seçilen parçaya durum uygulandıktan sonra seçimi temizle - sonraki parça boş başlasın
-      state.auctionVehicleConditionSelectedStatus = null;
-      state.auctionVehicleConditionPartPicked = false;
-    }
+    const partKey = String(state.auctionVehicleConditionSelectedPart || "");
+    if (!nextStatus || !state.auctionVehicleConditionPartPicked || !isVehicleConditionPartKey(partKey)) return;
+    setVehicleConditionPartStatus(partKey, nextStatus);
     renderAuctionVehicleConditionMap();
   });
 
@@ -1181,20 +1175,11 @@ function bindAuctionEvents() {
     if (!isVehicleConditionPartKey(partKey)) return;
     state.auctionVehicleConditionSelectedPart = partKey;
     state.auctionVehicleConditionPartPicked = true;
-    const selectedStatus = normalizeVehicleConditionStatusKey(state.auctionVehicleConditionSelectedStatus);
-    if (selectedStatus) {
-      setVehicleConditionPartStatus(partKey, selectedStatus);
-      // Parçaya durum uygulandıktan sonra seçimi temizle - sonraki parça boş başlasın
-      state.auctionVehicleConditionSelectedStatus = null;
-      state.auctionVehicleConditionPartPicked = false;
-    }
     renderAuctionVehicleConditionMap();
   });
 
   elements.auctionVehicleConditionResetBtn.addEventListener("click", () => {
     state.auctionVehicleConditionMap = {};
-    state.auctionVehicleConditionSelectedStatus = null;
-    state.auctionVehicleConditionPartPicked = false;
     renderAuctionVehicleConditionMap();
     setStatus("Kaporta haritasi temizlendi.", "ok");
   });
@@ -1218,7 +1203,7 @@ function bindAuctionEvents() {
       const nextPart = String(elements.auctionVehicleConditionPartSelect.value || "");
       if (!isVehicleConditionPartKey(nextPart)) return;
       state.auctionVehicleConditionSelectedPart = nextPart;
-      state.auctionVehicleConditionPartPicked = false;
+      state.auctionVehicleConditionPartPicked = true;
       syncVehicleConditionLayoutControls();
       renderAuctionVehicleConditionMap();
     });
@@ -3795,8 +3780,9 @@ function renderAuctionFileList(mode: "expertise" | "document") {
 }
 
 function renderAuctionVehicleConditionMap() {
-  const selectedStatus = normalizeVehicleConditionStatusKey(state.auctionVehicleConditionSelectedStatus);
-  state.auctionVehicleConditionSelectedStatus = selectedStatus;
+  const selectedStatus = state.auctionVehicleConditionPartPicked
+    ? normalizeVehicleConditionStatusKey(state.auctionVehicleConditionMap[String(state.auctionVehicleConditionSelectedPart)]) || "ORIGINAL"
+    : null;
   const map = normalizeVehicleConditionMap(state.auctionVehicleConditionMap || {});
   state.auctionVehicleConditionMap = map;
   const layout = normalizeVehicleConditionLayout(state.auctionVehicleConditionLayout || {});
@@ -3812,7 +3798,9 @@ function renderAuctionVehicleConditionMap() {
   ) as HTMLButtonElement[];
   for (const button of statusButtons) {
     const key = normalizeVehicleConditionStatusKey(button.dataset.conditionStatus);
+    button.disabled = !state.auctionVehicleConditionPartPicked;
     button.classList.toggle("active", !!selectedStatus && key === selectedStatus);
+    button.setAttribute("aria-pressed", String(!!selectedStatus && key === selectedStatus));
   }
 
   const partsMarkup = VEHICLE_CONDITION_PARTS.map((part) => {
@@ -3828,7 +3816,7 @@ function renderAuctionVehicleConditionMap() {
     const path = VEHICLE_CONDITION_PART_PATHS[part.key] || "";
     const offset = layout[part.key] || { x: 0, y: 0 };
     const transform = offset.x !== 0 || offset.y !== 0 ? ` transform="translate(${offset.x * 1280 / 467} ${offset.y * 1120 / 551})"` : "";
-    const selectedClass = part.key === state.auctionVehicleConditionSelectedPart ? "is-layout-selected" : "";
+    const selectedClass = state.auctionVehicleConditionPartPicked && part.key === state.auctionVehicleConditionSelectedPart ? "is-layout-selected" : "";
     // Sadece editörde "işaretlenmedi" etiketi göster, görünümde orijinal görünsün
     const ariaLabel = status ? statusLabel : `${statusLabel} (varsayılan)`;
     return `
