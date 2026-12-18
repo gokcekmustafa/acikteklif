@@ -15,9 +15,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="./styles.css?v=20261218-1">
+  <link rel="stylesheet" href="./styles.css?v=20261218-2">
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-  <script src="./script.js?v=20261218-1" defer></script>
+  <script src="./script.js?v=20261218-2" defer></script>
 </head>
 <body>
   <a href="#" id="backToTop" aria-label="Yukarı çık"><i class="fas fa-chevron-up"></i></a>
@@ -188,10 +188,10 @@
           <nav class="headerNav" id="mainMenu">
             <a href="#" class="navClose" id="menuCloseBtn"><i class="fas fa-times"></i></a>
             <a href="/" class="navLink active"><i class="fas fa-home"></i> Anasayfa</a>
-            <span class="navAuthStatus" id="authStatus"></span>
-            <div class="navActions">
-              <a href="#" class="navBtn navBtnOutline signInModalBtn" id="openSignInModal"><i class="fas fa-sign-in-alt"></i> Giriş Yap</a>
-              <a href="#" class="navBtn navBtnPrimary signInModalBtn registerBtn" id="openRegisterModal"><i class="fas fa-user-plus"></i> Kayıt Ol</a>
+            <span class="navAuthStatus authPending" id="authStatus" aria-live="polite"></span>
+            <div class="navActions authPending">
+              <a href="#" class="navBtn navBtnOutline signInModalBtn hide" id="openSignInModal"><i class="fas fa-sign-in-alt"></i> Giriş Yap</a>
+              <a href="#" class="navBtn navBtnPrimary signInModalBtn registerBtn hide" id="openRegisterModal"><i class="fas fa-user-plus"></i> Kayıt Ol</a>
               <a href="#" class="navBtn navBtnGhost hide" id="openMyBidsModal"><i class="fas fa-gavel"></i> Tekliflerim</a>
               <a href="#" class="navBtn navBtnGhost hide" id="openFavoritesModal"><i class="fas fa-heart"></i> Favorilerim</a>
               <a href="#" class="navBtn navBtnGhost hide" id="openProfileModal"><i class="fas fa-user-gear"></i> Profilim</a>

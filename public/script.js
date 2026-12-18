@@ -449,6 +449,8 @@ function initCookieBanner() {
 async function init() {
     bindEvents();
     window.addEventListener("pageshow", (event) => {
+        if (event.persisted)
+            void hydrateAuth();
         if (event.persisted && state.listings.length > 0) {
             render();
             updateCountdowns();
@@ -458,12 +460,11 @@ async function init() {
             location.reload();
         }
     });
-    await hydrateTurnstileConfig();
-    await initTurnstile();
     await Promise.all([
         loadInitialData(),
         hydrateAuth(),
         loadHomepageContent(),
+        hydrateTurnstileConfig().then(() => initTurnstile()),
     ]);
     hydrateFilterOptions();
     applyInitialFilters();
@@ -1377,27 +1378,33 @@ function bindEvents() {
         });
     });
 }
+let authRetryTimer;
 async function hydrateAuth() {
     try {
         const data = await apiFetch("/api/auth/me");
         state.auth.user = data.authenticated ? data.user : null;
         state.auth.hasActiveMembership = data.hasActiveMembership === true;
+        window.clearTimeout(authRetryTimer);
+        updateAuthUi();
     }
     catch {
-        state.auth.user = null;
-        state.auth.hasActiveMembership = false;
+        // A network error is not evidence that the session ended.
+        window.clearTimeout(authRetryTimer);
+        authRetryTimer = window.setTimeout(() => { void hydrateAuth(); }, 5000);
+        return;
     }
     if (state.auth.user) {
-        await syncFavoriteFlagsFromServer();
+        void syncFavoriteFlagsFromServer().catch(() => { });
     }
     else {
         state.favoriteLotNoSet = new Set();
         state.favorites = [];
     }
-    updateAuthUi();
 }
 function updateAuthUi() {
     const user = state.auth.user;
+    document.getElementById("authStatus")?.classList.remove("authPending");
+    document.querySelector(".navActions")?.classList.remove("authPending");
     if (!user) {
         elements.authStatus.textContent = "Misafir";
         elements.openSignInModal.classList.remove("hide");
