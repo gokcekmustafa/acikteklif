@@ -1156,6 +1156,22 @@ async function handleApi(request, env, url) {
       return json({ ok: true, summary });
     }
 
+    if (method === "GET" && path === "/api/admin/activity/days") {
+      if (actorAccess.role !== USER_ROLES.ADMIN) return json({ ok: false, error: "Yalnızca Superadmin erişebilir." }, 403);
+      const q = url.searchParams;
+      const action = String(q.get("action") || "").slice(0, 80);
+      const actor = String(q.get("actor") || "").slice(0, 100);
+      const result = String(q.get("result") || "").slice(0, 20);
+      const from = String(q.get("from") || "").slice(0, 10);
+      const to = String(q.get("to") || "").slice(0, 10);
+      const page = Math.max(0, Math.min(100000, Math.floor(Number(q.get("page")) || 0)));
+      const source = "WITH events AS (SELECT actor_user_id, action, result, created_at FROM user_activity_logs UNION ALL SELECT actor_user_id, action, 'success', created_at FROM admin_audit_logs), dated AS (SELECT *, date(created_at, '+3 hours') AS day FROM events) ";
+      const rows = await env.DB.prepare(source + "SELECT day, COUNT(*) AS count FROM dated WHERE day < date('now', '+3 hours') AND (? = '' OR action = ?) AND (? = '' OR actor_user_id = ?) AND (? = '' OR result = ?) AND (? = '' OR day >= ?) AND (? = '' OR day <= ?) GROUP BY day ORDER BY day DESC LIMIT 31 OFFSET ?")
+        .bind(action, action, actor, actor, result, result, from, from, to, to, page * 30).all();
+      const items = rows.results || [];
+      return json({ ok: true, days: items.slice(0, 30), hasMore: items.length > 30, today: new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10) });
+    }
+
     if (method === "GET" && path === "/api/admin/activity") {
       if (actorAccess.role !== USER_ROLES.ADMIN) return json({ ok: false, error: "Yalnızca Superadmin erişebilir." }, 403);
       const q = url.searchParams;
@@ -1166,7 +1182,7 @@ async function handleApi(request, env, url) {
       const to = String(q.get("to") || "").slice(0, 10);
       const page = Math.max(0, Math.min(100000, Math.floor(Number(q.get("page")) || 0)));
       const source = "WITH events AS (SELECT id, actor_user_id, action, reference, result, created_at FROM user_activity_logs UNION ALL SELECT id, actor_user_id, action, COALESCE(CASE WHEN json_valid(details_json) THEN json_extract(details_json, '$.lotNo') END, '') AS reference, 'success' AS result, created_at FROM admin_audit_logs), enriched AS (SELECT e.*, u.name AS actor_name FROM events e LEFT JOIN users u ON u.id = e.actor_user_id) ";
-      const where = " WHERE (? = '' OR action = ?) AND (? = '' OR actor_user_id = ?) AND (? = '' OR result = ?) AND (? = '' OR created_at >= ?) AND (? = '' OR created_at < date(?, '+1 day'))";
+      const where = " WHERE (? = '' OR action = ?) AND (? = '' OR actor_user_id = ?) AND (? = '' OR result = ?) AND (? = '' OR created_at >= datetime(?, '-3 hours')) AND (? = '' OR created_at < datetime(?, '+21 hours'))";
       const rows = await env.DB.prepare(source + "SELECT * FROM enriched" + where + " ORDER BY created_at DESC, id DESC LIMIT 51 OFFSET ?")
         .bind(action, action, actor, actor, result, result, from, from, to, to, page * 50).all();
       const stats = await env.DB.prepare(source + "SELECT SUM(CASE WHEN action = 'auth.login' AND result = 'success' THEN 1 ELSE 0 END) AS logins, SUM(CASE WHEN action = 'auth.login' AND result = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN action IN ('bid.place','bid.auto') THEN 1 ELSE 0 END) AS bids, SUM(CASE WHEN action = 'auction.create' THEN 1 ELSE 0 END) AS auctions FROM enriched WHERE created_at >= date('now')").first();

@@ -1842,3 +1842,11 @@ th {
 .activityFilters label { display: grid; gap: 4px; font-size: 0.8rem; font-weight: 600; }
 .activityFilters input, .activityFilters select { min-height: 36px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: white; }
 .activityPager { justify-content: flex-end; }
+
+.activityDays { display: grid; gap: 10px; }
+.activityDay { border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
+.activityDay > h4, .activityDay > summary { margin: 0; padding: 12px 14px; background: #f2f6fe; color: #244773; font-weight: 700; }
+.activityDay > summary { cursor: pointer; }
+.activityDay > summary span { color: var(--muted); font-size: 0.8rem; font-weight: 500; }
+.activityDayBody { padding: 10px; }
+.activityEmpty { color: var(--muted); text-align: center; }

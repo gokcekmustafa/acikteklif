@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="./admin.css?v=20261218-12">
-  <script src="./admin.js?v=20261218-9" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261218-13">
+  <script src="./admin.js?v=20261218-10" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -755,8 +755,8 @@
               <label>Sonuç <select name="result"><option value="">Tümü</option><option value="success">Başarılı</option><option value="failed">Başarısız</option></select></label>
               <button class="solidBtn" type="submit">Filtrele</button>
             </form>
-            <div id="auditLogList" class="emptyState">Yükleniyor...</div>
-            <div class="activityPager"><button class="miniBtn" id="activityPrev" type="button">Önceki</button><span id="activityPage">1</span><button class="miniBtn" id="activityNext" type="button">Sonraki</button></div>
+            <div id="auditLogList" class="activityDays">Yükleniyor...</div>
+            <button class="miniBtn hide" id="activityMoreDays" type="button">Daha eski günler</button>
           </article>
         </section>
       </div>

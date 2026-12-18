@@ -1597,47 +1597,99 @@ const activityLabels: Record<string, string> = {
   "auction.create": "İhale oluşturma", "auction.update": "İhale düzenleme",
   "auction.delete": "İhale silme", "auction.status": "İhale durumu"
 };
-let activityPage = 0;
 let activityRequest = 0;
 let activityBound = false;
-async function loadAdminAuditLogs() {
+let activityDaysPage = 0;
+let activityParams = "";
+
+function activityDayLabel(day: string) {
+  const date = new Date(day + "T12:00:00Z");
+  const weekday = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", weekday: "long" }).format(date);
+  return day.split("-").reverse().join(".") + " " + weekday.charAt(0).toLocaleUpperCase("tr-TR") + weekday.slice(1);
+}
+
+function activityTable(items: any[]) {
+  if (!items.length) return '<p class="activityEmpty">Bu gün için kayıt yok.</p>';
+  return '<div class="tableWrap"><table><thead><tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Sonuç</th><th>Ayrıntı</th></tr></thead><tbody>' +
+    items.map((x: any) => '<tr><td>' + escapeHtml(formatDate(x.created_at)) + '</td><td>' + escapeHtml(x.actor_name || "Bilinmiyor / silinmiş") +
+    '</td><td>' + escapeHtml(activityLabels[x.action] || x.action) + '</td><td>' + (x.result === "failed" ? "Başarısız" : "Başarılı") +
+    '</td><td><details><summary>Görüntüle</summary>' + escapeHtml(x.reference || "Ek bilgi yok") + '<br>' + escapeHtml(x.action) + '</details></td></tr>').join("") +
+    '</tbody></table></div>';
+}
+
+async function fillActivityDay(target: HTMLElement, day: string, params: URLSearchParams, page = 0) {
+  const q = new URLSearchParams(params);
+  q.set("from", day); q.set("to", day); q.set("page", String(page));
+  target.textContent = "Yükleniyor...";
+  try {
+    const data = await apiFetch("/api/admin/activity?" + q.toString());
+    target.innerHTML = activityTable(data.items || []) + (page > 0 || data.hasMore
+      ? '<div class="activityPager"><button class="miniBtn" data-prev>Önceki</button><span>' + (page + 1) + '</span><button class="miniBtn" data-next>Sonraki</button></div>' : "");
+    const prev = target.querySelector("[data-prev]") as HTMLButtonElement | null;
+    const next = target.querySelector("[data-next]") as HTMLButtonElement | null;
+    if (prev) { prev.disabled = page === 0; prev.onclick = () => fillActivityDay(target, day, params, page - 1); }
+    if (next) { next.disabled = !data.hasMore; next.onclick = () => fillActivityDay(target, day, params, page + 1); }
+  } catch (error: any) { target.textContent = error.message || "Kayıtlar yüklenemedi."; }
+}
+
+async function loadAdminAuditLogs(append = false) {
   const target = byId("auditLogList") as HTMLElement;
   const form = byId("activityFilters") as HTMLFormElement;
   if (!activityBound) {
     activityBound = true;
-    form.addEventListener("submit", (e) => { e.preventDefault(); activityPage = 0; loadAdminAuditLogs(); });
-    byId("activityPrev").addEventListener("click", () => { if (activityPage > 0) { activityPage--; loadAdminAuditLogs(); } });
-    byId("activityNext").addEventListener("click", () => { activityPage++; loadAdminAuditLogs(); });
+    form.addEventListener("submit", (e) => { e.preventDefault(); loadAdminAuditLogs(); });
     byId("activityRefresh").addEventListener("click", () => loadAdminAuditLogs());
+    byId("activityMoreDays").addEventListener("click", () => loadAdminAuditLogs(true));
   }
   const request = ++activityRequest;
   const params = new URLSearchParams();
   new FormData(form).forEach((value, key) => params.set(key, String(value)));
-  params.set("page", String(activityPage));
-  target.textContent = "Yükleniyor...";
+  if (!append) {
+    activityDaysPage = 0;
+    activityParams = params.toString();
+    target.textContent = "Yükleniyor...";
+  } else if (activityParams !== params.toString()) { return loadAdminAuditLogs(); }
+  params.set("page", String(activityDaysPage));
   try {
-    const data = await apiFetch("/api/admin/activity?" + params.toString());
+    const data = await apiFetch("/api/admin/activity/days?" + params.toString());
     if (request !== activityRequest) return;
-    const stats = data.stats || {};
-    for (const key of ["logins", "failed", "bids", "auctions"]) {
-      byId("activity-" + key).textContent = String(stats[key] || 0);
+    if (!append) {
+      target.innerHTML = "";
+      const summary = await apiFetch("/api/admin/activity?size=1");
+      if (request !== activityRequest) return;
+      for (const key of ["logins", "failed", "bids", "auctions"]) byId("activity-" + key).textContent = String(summary.stats?.[key] || 0);
+      const actions = byId("activityAction") as HTMLSelectElement;
+      const actors = byId("activityActor") as HTMLSelectElement;
+      const av = actions.value, uv = actors.value;
+      actions.innerHTML = '<option value="">Tüm işlemler</option>' + (summary.actions || []).map((x: any) =>
+        '<option value="' + escapeHtml(x.action) + '">' + escapeHtml(activityLabels[x.action] || x.action) + '</option>').join("");
+      actors.innerHTML = '<option value="">Tüm kullanıcılar</option>' + (summary.actors || []).map((x: any) =>
+        '<option value="' + escapeHtml(x.id) + '">' + escapeHtml(x.name || x.id) + '</option>').join("");
+      actions.value = av; actors.value = uv;
+      const today = document.createElement("section");
+      today.className = "activityDay";
+      today.innerHTML = '<h4>Bugün · ' + escapeHtml(activityDayLabel(data.today)) + '</h4><div class="activityDayBody"></div>';
+      target.appendChild(today);
+      const from = params.get("from"), to = params.get("to");
+      const body = today.querySelector(".activityDayBody") as HTMLElement;
+      if ((from && from > data.today) || (to && to < data.today)) body.textContent = "Filtre dışında.";
+      else fillActivityDay(body, data.today, params);
     }
-    const actionSelect = byId("activityAction") as HTMLSelectElement;
-    const actorSelect = byId("activityActor") as HTMLSelectElement;
-    const oldAction = actionSelect.value, oldActor = actorSelect.value;
-    actionSelect.innerHTML = '<option value="">Tüm işlemler</option>' + (data.actions || []).map((x: any) =>
-      '<option value="' + escapeHtml(x.action) + '">' + escapeHtml(activityLabels[x.action] || x.action) + '</option>').join("");
-    actorSelect.innerHTML = '<option value="">Tüm kullanıcılar</option>' + (data.actors || []).map((x: any) =>
-      '<option value="' + escapeHtml(x.id) + '">' + escapeHtml(x.name || x.id) + '</option>').join("");
-    actionSelect.value = oldAction; actorSelect.value = oldActor;
-    const items = Array.isArray(data.items) ? data.items : [];
-    target.innerHTML = items.length ? '<div class="tableWrap"><table><thead><tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Sonuç</th><th>Ayrıntı</th></tr></thead><tbody>' +
-      items.map((x: any) => '<tr><td>' + escapeHtml(formatDate(x.created_at)) + '</td><td>' + escapeHtml(x.actor_name || "Bilinmiyor / silinmiş") +
-      '</td><td>' + escapeHtml(activityLabels[x.action] || x.action) + '</td><td>' + (x.result === "failed" ? "Başarısız" : "Başarılı") +
-      '</td><td><details><summary>Görüntüle</summary>' + escapeHtml(x.reference || "Ek bilgi yok") + '<br>' + escapeHtml(x.action) + '</details></td></tr>').join("") + '</tbody></table></div>' : 'Seçiminize uygun kayıt yok.';
-    (byId("activityPrev") as HTMLButtonElement).disabled = activityPage === 0;
-    (byId("activityNext") as HTMLButtonElement).disabled = !data.hasMore;
-    byId("activityPage").textContent = String(activityPage + 1);
+    for (const entry of data.days || []) {
+      const details = document.createElement("details");
+      details.className = "activityDay";
+      details.innerHTML = '<summary>' + escapeHtml(activityDayLabel(entry.day)) + ' <span>(' + Number(entry.count) + ' kayıt)</span></summary><div class="activityDayBody"></div>';
+      let loaded = false;
+      details.addEventListener("toggle", () => {
+        if (details.open && !loaded) {
+          loaded = true;
+          fillActivityDay(details.querySelector(".activityDayBody") as HTMLElement, entry.day, params);
+        }
+      });
+      target.appendChild(details);
+    }
+    activityDaysPage++;
+    (byId("activityMoreDays") as HTMLButtonElement).classList.toggle("hide", !data.hasMore);
   } catch (error: any) {
     if (request === activityRequest) target.textContent = error.message || "Kayıtlar yüklenemedi.";
   }
