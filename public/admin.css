@@ -1808,18 +1808,31 @@ th {
 .contentEditor textarea { min-height: 60px; resize: vertical; font-family: inherit; }
 .contentEditor .editorPlaceholder { color: var(--muted); text-align: center; padding: 60px 20px; font-size: 14px; }
 
-.toolbar:has(#searchInput) {
-  justify-content: center;
+.listSearch {
+  width: 100%;
+  box-sizing: border-box;
 }
 
-.toolbar .inputWrap:has(#searchInput) {
-  flex: 0 1 980px;
+#userListView .listSearch,
+#userListView .usersListViewHead,
+#userListView .userTableWrap {
   width: 100%;
   max-width: 980px;
   box-sizing: border-box;
 }
 
-.toolbar #searchInput {
+.listSearch .inputWrap {
+  flex: 1 1 100%;
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+
+.listSearch input {
   height: 40px;
+  min-width: 0;
+}
+
+#auctionListCard {
   min-width: 0;
 }

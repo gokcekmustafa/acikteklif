@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="./admin.css?v=20261218-10">
-  <script src="./admin.js?v=20261218-7" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261218-11">
+  <script src="./admin.js?v=20261218-8" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -56,13 +56,6 @@
           <div class="card"><div class="label">İhale</div><div class="value" id="statAuctions">0</div></div>
         </section>
 
-        <section class="toolbar">
-          <div class="inputWrap hide">
-            <i class="fas fa-magnifying-glass"></i>
-            <input type="search" id="searchInput" placeholder="Kullanıcı ara (e-posta / ad)">
-          </div>
-        </section>
-
         <div class="emptyState hide" id="noAdminSections">Yönetim panelinde kullanabileceğiniz bir bölüm yok. Süper yöneticiyle iletişime geçin.</div>
 
         <section class="panel hide" id="panelUsers">
@@ -72,6 +65,12 @@
                 <div class="usersMasterTitle">Kullanıcılar</div>              </div>
               <button class="addAction hide" id="openAssistantFormBtn" type="button"><i class="fas fa-plus"></i> Kullanıcı Ekle</button>
             </div>
+        <section class="toolbar listSearch">
+          <div class="inputWrap compact">
+            <i class="fas fa-magnifying-glass"></i>
+            <input type="search" id="searchInput" placeholder="Kullanıcı ara (e-posta / ad)">
+          </div>
+        </section>
             <div class="userTableWrap">
               <table class="userTable">
                 <thead>
@@ -665,16 +664,16 @@
             </article>
           </div>
 
-          <article class="panelCard" id="auctionListCard">
-            <div class="panelHead">
-              <h3>İhale Listesi</h3>
-              <button class="addAction" type="button" id="openAuctionFormBtn"><i class="fas fa-plus"></i> İhale Ekle</button>
-            </div>
-            <div class="tableTools">
+            <div class="tableTools listSearch">
               <div class="inputWrap compact">
                 <i class="fas fa-magnifying-glass"></i>
                 <input type="search" id="auctionSearchInput" placeholder="İhale no, baslik, grup, kategori ara">
               </div>
+            </div>
+          <article class="panelCard" id="auctionListCard">
+            <div class="panelHead">
+              <h3>İhale Listesi</h3>
+              <button class="addAction" type="button" id="openAuctionFormBtn"><i class="fas fa-plus"></i> İhale Ekle</button>
             </div>
             <div class="tableWrap">
               <table>

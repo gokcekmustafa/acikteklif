@@ -1557,7 +1557,6 @@ function renderTabs() {
   elements.panelLogs.classList.toggle("hide", state.activeTab !== "logs");
   if (state.activeTab === "reports") loadAdminSummary();
   if (state.activeTab === "logs") loadAdminAuditLogs();
-  elements.searchInput.parentElement?.classList.toggle("hide", state.activeTab !== "users");
   if (state.activeTab !== "auctions") {
     hideAuctionForm();
   }
