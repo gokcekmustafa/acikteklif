@@ -305,7 +305,7 @@ body {
 }
 
 .legendDot.changed {
-  background: #ff5a36;
+  background: #ff0000;
   border-color: #d5472a;
 }
 
@@ -371,7 +371,7 @@ body {
 
 .conditionSvgPart text {
   fill: #ffffff;
-  font-size: 19px;
+  font-size: 34px;
   font-weight: 900;
   letter-spacing: 0;
   font-family: "Segoe UI", "Tahoma", sans-serif;
@@ -381,7 +381,7 @@ body {
 }
 
 .conditionSvgPart text.is-long {
-  font-size: 15px;
+  font-size: 27px;
 }
 
 .conditionSvgPart.unmarked path {
@@ -402,7 +402,7 @@ body {
 }
 
 .conditionSvgPart.changed path {
-  fill: #ff5a36;
+  fill: #ff0000;
 }
 
 .conditionCutouts {

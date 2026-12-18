@@ -659,7 +659,7 @@ body.modalOpen {
 .conditionStateBtn[data-condition-status="ORIGINAL"] { --status-color: #2e9e63; }
 .conditionStateBtn[data-condition-status="LOCAL_PAINTED"] { --status-color: #f39a4c; }
 .conditionStateBtn[data-condition-status="PAINTED"] { --status-color: #3f79bf; }
-.conditionStateBtn[data-condition-status="CHANGED"] { --status-color: #ff5a36; }
+.conditionStateBtn[data-condition-status="CHANGED"] { --status-color: #ff0000; }
 
 .conditionStateBtn[data-condition-status] {
   background: var(--status-color);
@@ -755,7 +755,7 @@ body.modalOpen {
 
 .conditionSvgPart text {
   fill: #ffffff;
-  font-size: 19px;
+  font-size: 34px;
   font-weight: 900;
   font-family: "Segoe UI", "Tahoma", sans-serif;
   letter-spacing: 0;
@@ -766,7 +766,7 @@ body.modalOpen {
 }
 
 .conditionSvgPart text.is-long {
-  font-size: 15px;
+  font-size: 27px;
 }
 
 .conditionSvgPart.unmarked:not(.is-layout-selected) path {
@@ -792,7 +792,7 @@ body.modalOpen {
 }
 
 .conditionSvgPart.changed path {
-  fill: #ff5a36;
+  fill: #ff0000;
 }
 
 .conditionCutouts {
