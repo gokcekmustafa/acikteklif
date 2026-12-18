@@ -139,12 +139,15 @@ const VEHICLE_BRAND_MODEL_CATALOG = {
     Volvo: ["C40", "S60", "S90", "V40", "V60", "XC40", "XC60", "XC90"],
 };
 const defaultPermissionDefs = [
-    { key: "admin.panel.access", label: "Admin panel erisimi" },
+    { key: "admin.panel.access", label: "Yönetim paneline erişebilir" },
     { key: "bids.place", label: "Teklif verebilir" },
     { key: "users.view", label: "Kullanicilari goruntuleyebilir" },
     { key: "users.block", label: "Kullaniciyi pasife alabilir" },
     { key: "users.permissions", label: "Rol/yetki duzenleyebilir" },
     { key: "users.sessions.revoke", label: "Oturum sonlandirabilir" },
+    { key: "catalog.manage", label: "Ürün grubu ve kategorileri yönetebilir" },
+    { key: "audit.view", label: "Denetim kayıtlarını görüntüleyebilir" },
+    { key: "auctions.delete", label: "İhale silebilir" },
     { key: "auctions.create", label: "Ihale olusturabilir" },
     { key: "auctions.edit", label: "Ihale duzenleyebilir" },
     { key: "auctions.close", label: "Ihale kapatabilir" },
@@ -562,6 +565,39 @@ function bindEvents() {
     bindContentEvents();
 }
 function bindUserEvents() {
+    const openAssistantBtn = byId("openAssistantFormBtn");
+    const assistantForm = byId("assistantForm");
+    openAssistantBtn.addEventListener("click", () => {
+        assistantForm.classList.remove("hide");
+        openAssistantBtn.classList.add("hide");
+        assistantForm.elements.namedItem("name").focus();
+    });
+    byId("cancelAssistantFormBtn").addEventListener("click", () => {
+        assistantForm.reset();
+        assistantForm.classList.add("hide");
+        openAssistantBtn.classList.remove("hide");
+    });
+    assistantForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const submitBtn = assistantForm.querySelector('button[type="submit"]');
+        const data = new FormData(assistantForm);
+        await safeAction(submitBtn, async () => {
+            const result = await apiFetch("/api/admin/users/assistants", {
+                method: "POST",
+                body: { name: data.get("name"), email: data.get("email"), password: data.get("password") },
+            });
+            assistantForm.reset();
+            assistantForm.classList.add("hide");
+            openAssistantBtn.classList.remove("hide");
+            state.query = "";
+            elements.searchInput.value = "";
+            state.selectedUserId = String(result.id || "");
+            await loadUsers();
+            renderUsers();
+            renderStats();
+            setStatus("Yardımcı yönetici oluşturuldu. Yetkilerini aşağıdan düzenleyebilirsiniz.", "ok");
+        });
+    });
     elements.userList.addEventListener("click", async (event) => {
         const target = event.target;
         const selectItem = target.closest("[data-action='select-user']");
@@ -572,7 +608,6 @@ function bindUserEvents() {
             return;
         state.selectedUserId = userId;
         renderUsers();
-        loadUserMembershipInfo(userId);
     });
     elements.userList.addEventListener("keydown", (event) => {
         if (event.key !== "Enter" && event.key !== " ")
@@ -587,7 +622,6 @@ function bindUserEvents() {
             return;
         state.selectedUserId = userId;
         renderUsers();
-        loadUserMembershipInfo(userId);
     });
     elements.userDetail.addEventListener("click", async (event) => {
         const target = event.target;
@@ -664,6 +698,10 @@ function bindUserEvents() {
             const role = String(roleSelect.value || "").trim();
             if (!userId || !role)
                 return;
+            if (!confirm("Rol değiştiğinde bu kullanıcının özel yetkileri sıfırlanır. Devam edilsin mi?")) {
+                renderUsers();
+                return;
+            }
             await safeAction(roleSelect, async () => {
                 await apiFetch(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
                     method: "POST",
@@ -927,7 +965,8 @@ function bindSettingsEvents() {
         fillFilterOrderEditorWithOptions(normalized.options);
         setStatus("Varsayilan liste duzenleme alanina getirildi. Kaydetmek icin butona basin.", "warn");
     });
-    loadMembershipPlans();
+    if (state.currentUser?.permissions?.["settings.manage"])
+        loadMembershipPlans();
 }
 function bindAuctionEvents() {
     elements.openAuctionFormBtn.addEventListener("click", () => {
@@ -1326,10 +1365,29 @@ function renderAll() {
 }
 function renderTabs() {
     const buttons = Array.from(elements.tabs.querySelectorAll("button[data-tab]"));
+    const permissions = state.currentUser?.permissions || {};
+    const allowed = {
+        users: permissions["users.view"] === true,
+        catalog: permissions["catalog.manage"] === true,
+        auctions: permissions["auctions.create"] === true || permissions["auctions.edit"] === true ||
+            permissions["auctions.close"] === true,
+        "membership-plans": permissions["settings.manage"] === true,
+        content: permissions["settings.manage"] === true,
+        reports: permissions["reports.view"] === true || permissions["data.export"] === true,
+        settings: permissions["settings.manage"] === true,
+        logs: permissions["audit.view"] === true,
+    };
+    if (!allowed[state.activeTab]) {
+        state.activeTab = buttons.find((button) => allowed[String(button.dataset.tab || "")])?.dataset.tab || "";
+    }
     for (const button of buttons) {
         const tab = String(button.dataset.tab || "");
+        button.classList.toggle("hide", !allowed[tab]);
         button.classList.toggle("active", tab === state.activeTab);
     }
+    byId("noAdminSections").classList.toggle("hide", !!state.activeTab);
+    elements.openAuctionFormBtn.classList.toggle("hide", permissions["auctions.create"] !== true);
+    elements.auctionStatusInput.disabled = permissions["auctions.close"] !== true;
     elements.panelUsers.classList.toggle("hide", state.activeTab !== "users");
     elements.panelCatalog.classList.toggle("hide", state.activeTab !== "catalog");
     elements.panelAuctions.classList.toggle("hide", state.activeTab !== "auctions");
@@ -1341,9 +1399,51 @@ function renderTabs() {
     elements.panelMembershipPlans.classList.toggle("hide", state.activeTab !== "membership-plans");
     elements.panelSettings.classList.toggle("hide", state.activeTab !== "settings");
     elements.panelLogs.classList.toggle("hide", state.activeTab !== "logs");
+    if (state.activeTab === "reports")
+        loadAdminSummary();
+    if (state.activeTab === "logs")
+        loadAdminAuditLogs();
     elements.searchInput.parentElement?.classList.toggle("hide", state.activeTab !== "users");
     if (state.activeTab !== "auctions") {
         hideAuctionForm();
+    }
+}
+async function loadAdminSummary() {
+    const target = byId("reportSummary");
+    const exportBtn = byId("exportSummaryBtn");
+    exportBtn.hidden = true;
+    try {
+        const data = await apiFetch("/api/admin/reports/summary");
+        const summary = data.summary || {};
+        const rows = [["Kullanıcı", summary.users], ["İhale", summary.auctions],
+            ["Aktif ihale", summary.activeAuctions], ["Teklif", summary.bids]];
+        target.innerHTML = rows.map(([label, count]) => `<div>${label}: ${Number(count || 0)}</div>`).join("");
+        if (state.currentUser?.permissions?.["data.export"]) {
+            exportBtn.hidden = false;
+            exportBtn.onclick = () => {
+                const csv = "\uFEFF" + rows.map(([label, count]) => `"${label}";${Number(count || 0)}`).join("\n");
+                const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = "ozet-rapor.csv";
+                link.click();
+                URL.revokeObjectURL(url);
+            };
+        }
+    }
+    catch (error) {
+        target.textContent = error.message || "Rapor yüklenemedi.";
+    }
+}
+async function loadAdminAuditLogs() {
+    const target = byId("auditLogList");
+    try {
+        const data = await apiFetch("/api/admin/audit-logs");
+        const items = Array.isArray(data.items) ? data.items : [];
+        target.innerHTML = items.length ? items.map((item) => `<div>${formatDate(item.created_at)} | ${escapeHtml(item.actor_name || "-")} | ${escapeHtml(item.action)} | ${escapeHtml(item.target_name || "-")}</div>`).join("") : "Henüz denetim kaydı yok.";
+    }
+    catch (error) {
+        target.textContent = error.message || "Kayıtlar yüklenemedi.";
     }
 }
 function renderStats() {
@@ -1361,6 +1461,14 @@ function renderStats() {
     elements.statAuctions.textContent = String(state.auctions.length);
 }
 function renderUsers() {
+    const isSuperAdmin = state.currentUser?.role === ROLE_ADMIN;
+    const assistantForm = byId("assistantForm");
+    if (!isSuperAdmin) {
+        assistantForm.reset();
+        assistantForm.classList.add("hide");
+    }
+    byId("openAssistantFormBtn").classList.toggle("hide", !isSuperAdmin || !assistantForm.classList.contains("hide"));
+    byId("assistantHint").classList.toggle("hide", !isSuperAdmin);
     const users = filterUsers(state.users, state.query);
     if (users.length < 1) {
         elements.userList.innerHTML = '<div class="emptyState">Filtreye uygun kullanici bulunamadi.</div>';
@@ -1377,6 +1485,7 @@ function renderUsers() {
         .map((user) => renderUserListItem(user, String(user.id || "") === String(state.selectedUserId || "")))
         .join("");
     elements.userDetail.innerHTML = renderUserDetail(selected);
+    loadUserMembershipInfo(String(selected.id || ""));
 }
 function renderUserListItem(user, isSelected) {
     const statusText = user.status === "pending" ? "Onay Bekliyor" : user.isDisabled ? "Pasif" : "Aktif";
@@ -1385,7 +1494,7 @@ function renderUserListItem(user, isSelected) {
     <div class="userListItem ${isSelected ? "active" : ""}" data-action="select-user" data-user-id="${escapeHtml(user.id || "")}" role="button" tabindex="0">
       <div class="userLineTop">${escapeHtml(user.name || "Isimsiz")}</div>
       <div class="userLineMeta">${escapeHtml(user.email || "-")}</div>
-      <div class="userLineMeta">${escapeHtml(normalizeRole(user.role).toUpperCase())} | <span class="${statusClass}">${statusText}</span></div>
+      <div class="userLineMeta">${userRoleLabel(normalizeRole(user.role))} | <span class="${statusClass}">${statusText}</span></div>
     </div>
   `;
 }
@@ -1393,6 +1502,10 @@ function renderUserDetail(user) {
     const permissions = user.permissions || {};
     const role = normalizeRole(user.role);
     const isAdminUser = role === ROLE_ADMIN;
+    const isSuperAdmin = state.currentUser?.role === ROLE_ADMIN;
+    const canManageTarget = isSuperAdmin || role === ROLE_MEMBER;
+    const canBlock = isSuperAdmin || state.currentUser?.permissions?.["users.block"] === true;
+    const canRevoke = isSuperAdmin || state.currentUser?.permissions?.["users.sessions.revoke"] === true;
     const roleBadgeClass = `role-${role}`;
     const isPending = user.status === "pending";
     const statusBadge = isPending
@@ -1406,17 +1519,19 @@ function renderUserDetail(user) {
     const statusBtnClass = user.isDisabled ? "miniBtn success" : user.status === "pending" ? "" : "miniBtn danger";
     const statusBtnText = user.isDisabled ? "Aktif Et" : "Pasife Al";
     const permissionRows = state.permissionDefs
+        .filter((perm) => perm.key !== "users.permissions")
         .map((perm) => {
         const enabled = permissions[perm.key] === true;
-        const stateLabel = isAdminUser ? "Sabit" : enabled ? "Acik" : "Kapali";
+        const editable = isSuperAdmin && role === ROLE_MANAGER;
+        const stateLabel = isAdminUser ? "Sabit" : enabled ? "Açık" : "Kapalı";
         return `
         <div class="permissionRow">
           <div class="permissionInfo">
             <div class="permissionLabel">${escapeHtml(perm.label)}</div>
             <div class="permissionMeta">${stateLabel}</div>
           </div>
-          <label class="switch ${isAdminUser ? "locked" : ""}">
-            <input class="switchInput" type="checkbox" data-action="toggle-permission" data-user-id="${escapeHtml(user.id)}" data-permission-key="${escapeHtml(perm.key)}" ${enabled ? "checked" : ""} ${isAdminUser ? "disabled" : ""}>
+          <label class="switch ${!editable ? "locked" : ""}">
+            <input class="switchInput" type="checkbox" data-action="toggle-permission" data-user-id="${escapeHtml(user.id)}" data-permission-key="${escapeHtml(perm.key)}" ${enabled ? "checked" : ""} ${!editable ? "disabled" : ""}>
             <span class="switchTrack"><span class="switchThumb"></span></span>
           </label>
         </div>
@@ -1431,34 +1546,35 @@ function renderUserDetail(user) {
         <div class="metaLine">ID: ${escapeHtml(user.id || "-")} | Kayit: ${formatDate(user.createdAt)}</div>
       </div>
       <div class="badges">
-        <span class="badge ${roleBadgeClass}">${role.toUpperCase()}</span>
+        <span class="badge ${roleBadgeClass}">${userRoleLabel(role)}</span>
         <span class="badge">${user.accountType === "ticari" ? "Ticari" : "Bireysel"}</span>
-        <select class="roleSelect" data-action="change-role" data-user-id="${escapeHtml(user.id)}" ${isAdminUser ? "disabled" : ""}>
-          <option value="member" ${role === ROLE_MEMBER ? "selected" : ""}>Standart</option>
-          <option value="manager" ${role === ROLE_MANAGER ? "selected" : ""}>Yonetici</option>
-          <option value="admin" ${role === ROLE_ADMIN ? "selected" : ""}>Admin</option>
+        <select class="roleSelect" data-action="change-role" data-user-id="${escapeHtml(user.id)}" ${!isSuperAdmin || isAdminUser ? "disabled" : ""}>
+          <option value="member" ${role === ROLE_MEMBER ? "selected" : ""}>Standart kullanıcı</option>
+          <option value="manager" ${role === ROLE_MANAGER ? "selected" : ""}>Yardımcı yönetici</option>
+          ${isAdminUser ? '<option value="admin" selected>Süper yönetici</option>' : ""}
         </select>
       </div>
     </div>
-    <div class="actionBar">
-      ${isPending
+    ${canManageTarget ? `<div class="actionBar">
+      ${isPending && canBlock
         ? `<button class="miniBtn success" data-action="approve-user" data-user-id="${escapeHtml(user.id)}">Onayla</button>
              <button class="miniBtn danger" data-action="reject-user" data-user-id="${escapeHtml(user.id)}">Reddet</button>`
         : ""}
-      <button class="${statusBtnClass}" data-action="toggle-status" data-user-id="${escapeHtml(user.id)}" data-disabled="${user.isDisabled ? "true" : "false"}" ${isPending ? 'style="display:none"' : ""}>${statusBtnText}</button>
-      <button class="miniBtn" data-action="revoke-sessions" data-user-id="${escapeHtml(user.id)}">Oturumlari Sonlandir</button>
+      ${canBlock ? `<button class="${statusBtnClass}" data-action="toggle-status" data-user-id="${escapeHtml(user.id)}" data-disabled="${user.isDisabled ? "true" : "false"}" ${isPending ? 'style="display:none"' : ""}>${statusBtnText}</button>` : ""}
+      ${canRevoke ? `<button class="miniBtn" data-action="revoke-sessions" data-user-id="${escapeHtml(user.id)}">Oturumları Sonlandır</button>` : ""}
       ${state.currentUser?.role === ROLE_ADMIN && !isAdminUser ? `<button class="miniBtn danger" data-action="delete-user" data-user-id="${escapeHtml(user.id)}">Kullanici Sil</button>` : ""}
-    </div>
+    </div>` : ""}
     <div class="userSection">
       <h4 class="sectionTitle">Yetkiler</h4>
+      ${role === ROLE_MEMBER ? '<p class="assistantHint">Yetkileri düzenlemek için rolü Yardımcı yönetici olarak seçin.</p>' : ""}
       <div class="permissionList">${permissionRows}</div>
     </div>
     <div class="userSection">
       <h4 class="sectionTitle">Üyelik Bilgisi</h4>
       <div id="userMembershipInfo" data-user-id="${escapeHtml(user.id)}">Yükleniyor...</div>
     </div>
-    <div class="userSection">
-      <h4 class="sectionTitle">Sifre Islemleri</h4>
+    ${isSuperAdmin ? `<div class="userSection">
+      <h4 class="sectionTitle">Şifre İşlemleri</h4>
       <form class="passwordForm" data-action="change-password" data-user-id="${escapeHtml(user.id)}">
         <div class="passwordGrid">
           <input type="password" name="newPassword" minlength="8" autocomplete="new-password" placeholder="Yeni sifre (min 8)">
@@ -1469,19 +1585,31 @@ function renderUserDetail(user) {
           <span class="passwordHint">Kayit sonrasi kullanicinin aktif oturumlari kapatilir.</span>
         </div>
       </form>
-    </div>
+    </div>` : ""}
   `;
+}
+function userRoleLabel(role) {
+    if (role === ROLE_ADMIN)
+        return "Süper yönetici";
+    if (role === ROLE_MANAGER)
+        return "Yardımcı yönetici";
+    return "Standart kullanıcı";
 }
 async function loadUserMembershipInfo(userId) {
     const container = document.getElementById("userMembershipInfo");
     if (!container || container.dataset.userId !== userId)
         return;
-    if (stateMembershipPlans.length < 1) {
+    const isSuperAdmin = state.currentUser?.role === ROLE_ADMIN;
+    if (isSuperAdmin && stateMembershipPlans.length < 1) {
         await loadMembershipPlans();
     }
     try {
         const data = await apiFetch(`/api/admin/users/${encodeURIComponent(userId)}/memberships`);
         const items = Array.isArray(data.items) ? data.items : [];
+        if (!isSuperAdmin) {
+            container.innerHTML = items.length ? items.map((item) => `<div class="membershipRow">${escapeHtml(item.plan_name)} | ${formatDate(item.expires_at)}</div>`).join("") : "Üyelik bulunmuyor.";
+            return;
+        }
         if (items.length < 1) {
             container.innerHTML = `
         <div class="noMembership">Üyelik bulunmuyor.</div>
@@ -2304,11 +2432,14 @@ function renderAuctions() {
         return;
     }
     const canViewAuctionBids = normalizeRole(state.currentUser?.role || "") === ROLE_ADMIN;
+    const auctionPermissions = state.currentUser?.permissions || {};
+    const canEditAuction = auctionPermissions["auctions.edit"] === true;
+    const canChangeAuctionStatus = auctionPermissions["auctions.close"] === true;
     elements.auctionRows.innerHTML = auctions
         .map((auction) => {
         const statusKey = String(auction.status || "").toUpperCase();
         const statusClass = statusKey === "ACTIVE" ? "ok" : statusKey === "PASSIVE" ? "warn" : "danger";
-        const canToggleActivePassive = statusKey === "ACTIVE" || statusKey === "PASSIVE";
+        const canToggleActivePassive = canChangeAuctionStatus && (statusKey === "ACTIVE" || statusKey === "PASSIVE");
         const nextStatus = statusKey === "PASSIVE" ? "ACTIVE" : "PASSIVE";
         const nextStatusLabel = statusKey === "PASSIVE" ? "Aktif Et" : "Pasif Et";
         return `
@@ -2328,8 +2459,8 @@ function renderAuctions() {
               ${canToggleActivePassive
             ? `<button class="miniBtn ${statusKey === "PASSIVE" ? "success" : ""}" data-action="toggle-auction-status" data-id="${escapeHtml(auction.id)}" data-next-status="${escapeHtml(nextStatus)}">${nextStatusLabel}</button>`
             : ""}
-              <button class="miniBtn" data-action="edit-auction" data-id="${escapeHtml(auction.id)}">Duzenle</button>
-              <button class="miniBtn danger" data-action="delete-auction" data-id="${escapeHtml(auction.id)}">Sil</button>
+              ${canEditAuction ? `<button class="miniBtn" data-action="edit-auction" data-id="${escapeHtml(auction.id)}">Düzenle</button>` : ""}
+              ${auctionPermissions["auctions.delete"] ? `<button class="miniBtn danger" data-action="delete-auction" data-id="${escapeHtml(auction.id)}">Sil</button>` : ""}
             </div>
           </td>
         </tr>

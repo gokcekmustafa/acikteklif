@@ -78,15 +78,19 @@ ADMIN_EMAILS = "admin@firma.com, ikinciadmin@firma.com"
 ```
 Bu listedeki e-postalar ilk giriste otomatik `admin` rolu alir.
 
-Opsiyonel bootstrap admin (ilk hesap otomatik olusturma):
+Opsiyonel ilk süper yönetici hesabı:
 ```toml
 [vars]
 ADMIN_BOOTSTRAP_EMAIL = "admin@firma.com"
-ADMIN_BOOTSTRAP_PASSWORD = "guclu-bir-sifre"
 ```
-Bu alanlar doluysa login istegi sirasinda hesap yoksa olusturulur ve admin rolu verilir.
+İlk hesap oluşturulacaksa en az 8 karakterli şifreyi depoya yazmadan
+`npx wrangler secret put ADMIN_BOOTSTRAP_PASSWORD` ile tanımlayın.
+Hesap zaten varsa şifresi otomatik değiştirilmez.
 
-Not: Sistemde her zaman acil erisim icin `gokcek@outlook.com / 123456` bootstrap hesabi da korunur.
+Yardımcı yöneticileri Kullanıcı Yönetimi bölümünden ekleyebilir veya mevcut
+bir kullanıcının rolünü değiştirebilirsiniz. Yetkiler kişi bazında açılıp
+kapatılır. Rol değiştirildiğinde kişiye özel yetki ayarları sıfırlanır.
+Rol ve yetki yönetimi yalnızca süper yöneticiye açıktır.
 
 10. Frontend TS derle:
 ```bash

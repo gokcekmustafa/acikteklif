@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="./admin.css?v=20260515-5">
-  <script src="./admin.js?v=20260717-1" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261218-1">
+  <script src="./admin.js?v=20261218-1" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -65,10 +65,23 @@
 
         <div class="statusLine" id="statusLine"></div>
 
+        <div class="emptyState hide" id="noAdminSections">Yönetim panelinde kullanabileceğiniz bir bölüm yok. Süper yöneticiyle iletişime geçin.</div>
+
         <section class="panel" id="panelUsers">
           <div class="usersLayout">
             <aside class="usersMaster">
               <div class="usersMasterTitle">Kullanıcılar</div>
+              <button class="miniBtn success hide" id="openAssistantFormBtn" type="button">Yardımcı yönetici ekle</button>
+              <form id="assistantForm" class="assistantForm hide">
+                <label>Ad soyad <input name="name" type="text" maxlength="100" autocomplete="name" required></label>
+                <label>E-posta <input name="email" type="email" autocomplete="email" required></label>
+                <label>Şifre <input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+                <div class="assistantFormActions">
+                  <button class="miniBtn success" type="submit">Oluştur</button>
+                  <button class="miniBtn" id="cancelAssistantFormBtn" type="button">Vazgeç</button>
+                </div>
+              </form>
+              <p class="assistantHint hide" id="assistantHint">Kayıtlı bir kullanıcıyı da yardımcı yönetici yapabilirsiniz. Yeni yardımcılar için yetkileri kişi bazında açın.</p>
               <div class="userList" id="userList"></div>
             </aside>
             <article class="usersDetail" id="userDetail"></article>
@@ -653,8 +666,9 @@
 
         <section class="panel hide" id="panelReports">
           <article class="panelCard">
-            <h3>Raporlar</h3>
-            <div class="emptyState">Bu bölüm yakında detaylandirilacak. Kısa özet metrikler üstteki kartlarda canlı olarak görülebilir.</div>
+            <h3>Özet Rapor</h3>
+            <div id="reportSummary" class="emptyState">Yükleniyor...</div>
+            <button class="miniBtn" id="exportSummaryBtn" type="button" hidden>CSV indir</button>
           </article>
         </section>
 
@@ -691,7 +705,7 @@
         <section class="panel hide" id="panelLogs">
           <article class="panelCard">
             <h3>Denetim Kayıtları</h3>
-            <div class="emptyState">Yönetici işlem kayıtları burada listelenecek.</div>
+            <div id="auditLogList" class="emptyState">Yükleniyor...</div>
           </article>
         </section>
       </div>

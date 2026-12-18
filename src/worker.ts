@@ -19,11 +19,14 @@ const PERMISSIONS = {
   USERS_BLOCK: "users.block",
   USERS_PERMISSIONS: "users.permissions",
   USERS_SESSIONS_REVOKE: "users.sessions.revoke",
+  CATALOG_MANAGE: "catalog.manage",
   AUCTIONS_CREATE: "auctions.create",
   AUCTIONS_EDIT: "auctions.edit",
   AUCTIONS_CLOSE: "auctions.close",
+  AUCTIONS_DELETE: "auctions.delete",
   REPORTS_VIEW: "reports.view",
   DATA_EXPORT: "data.export",
+  AUDIT_VIEW: "audit.view",
   SETTINGS_MANAGE: "settings.manage",
 } as const;
 
@@ -34,7 +37,6 @@ const MANAGER_DEFAULT_PERMISSIONS = new Set<string>([
   PERMISSIONS.USERS_VIEW,
   PERMISSIONS.REPORTS_VIEW,
 ]);
-const ADMIN_DEFAULT_PERMISSIONS = new Set<string>(ALL_PERMISSION_KEYS);
 const DEFAULT_CATALOG_GROUPS = [
   { id: "grp-vasita", name: "Vasita", sortOrder: 10 },
   { id: "grp-elektronik", name: "Elektronik", sortOrder: 20 },
@@ -327,6 +329,10 @@ async function handleApi(request, env, url) {
     }
 
     if (!isValidEmail(email)) return json({ ok: false, error: "Geçerli bir e-posta girin." }, 400);
+    if (getBootstrapRoleForEmail(env, email) === USER_ROLES.ADMIN ||
+        email === normalizeEmail(env.ADMIN_BOOTSTRAP_EMAIL || "")) {
+      return json({ ok: false, error: "Bu e-posta yönetici hesabı için ayrılmıştır." }, 400);
+    }
     if (password.length < MIN_PASSWORD_LENGTH) {
       return json({ ok: false, error: `Şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.` }, 400);
     }
@@ -394,19 +400,10 @@ async function handleApi(request, env, url) {
     const password = String(body.password || "");
     if (!isValidEmail(email) || !password) return json({ ok: false, error: "E-posta ve şifre zorunludur." }, 400);
 
-    const bootstrapLogin = matchesBootstrapAdminCredentials(env, email, password);
-    if (bootstrapLogin) {
-      const forced = await forceBootstrapAdminLogin(env, request, db, email, password);
-      if (forced?.ok) return forced.response;
-    }
-
-    if (bootstrapLogin) {
-      await ensureSingleBootstrapAdminUser(env, email, password, db);
-    }
-    await ensureBootstrapAdminUser(env, db);
-    if (!bootstrapLogin) {
-      const turnstileError = await ensureTurnstileRequired(env, request, body, "login");
-      if (turnstileError) return turnstileError;
+    const turnstileError = await ensureTurnstileRequired(env, request, body, "login");
+    if (turnstileError) return turnstileError;
+    if (email === normalizeEmail(env.ADMIN_BOOTSTRAP_EMAIL || "")) {
+      await ensureBootstrapAdminUser(env, db);
     }
 
     let user = await db.prepare(
@@ -415,25 +412,13 @@ async function handleApi(request, env, url) {
       .bind(email)
       .first();
 
-    if (!user && bootstrapLogin) {
-      await ensureBootstrapAdminUser(env, db);
-      user = await db.prepare(
-        "SELECT id, email, name, password_hash, email_verified_at, disabled_at, status FROM users WHERE email = ?"
-      )
-        .bind(email)
-        .first();
-    }
-
     if (!user) return json({ ok: false, error: "E-posta veya şifre hatalı." }, 401);
     if (user.status === "pending") {
       return json({ ok: false, error: "Üyeliğiniz onay sürecindedir. Onaylandıktan sonra giriş yapabilirsiniz." }, 403);
     }
     if (user.disabled_at) return json({ ok: false, error: "Hesabınız pasif durumdadır. Yöneticinizle iletişime geçin." }, 403);
 
-    let passOk = await verifyPassword(password, user.password_hash);
-    if (!passOk && bootstrapLogin) {
-      passOk = true;
-    }
+    const passOk = await verifyPassword(password, user.password_hash);
     if (!passOk) return json({ ok: false, error: "E-posta veya şifre hatalı." }, 401);
     await ensureUserRole(env, user.id, user.email, db);
     const access = await getUserAccess(env, user.id, user.email, db);
@@ -1102,10 +1087,17 @@ async function handleApi(request, env, url) {
 
     const session = await getSession(request, env);
     if (!session) return json({ ok: false, error: "Yönetim paneli için giriş yapmalısınız." }, 401);
+    const origin = request.headers.get("Origin");
+    if (method !== "GET" && origin && origin !== new URL(request.url).origin) {
+      return json({ ok: false, error: "İstek kaynağına izin verilmiyor." }, 403);
+    }
+    if (isEmailVerificationRequired(env) && !session.user.email_verified_at) {
+      return json({ ok: false, error: "Yönetim paneli için e-posta adresinizi doğrulayın." }, 403);
+    }
 
     await ensureUserRole(env, session.user.id, session.user.email);
     const actorAccess = await getUserAccess(env, session.user.id, session.user.email);
-    if (!actorAccess.permissions[PERMISSIONS.ADMIN_PANEL_ACCESS]) {
+    if (actorAccess.role === USER_ROLES.MEMBER || !actorAccess.permissions[PERMISSIONS.ADMIN_PANEL_ACCESS]) {
       return json({ ok: false, error: "Yönetim paneline erişim yetkiniz yok." }, 403);
     }
 
@@ -1132,13 +1124,44 @@ async function handleApi(request, env, url) {
       });
     }
 
-    const canManageCatalog =
-      actorAccess.permissions[PERMISSIONS.AUCTIONS_EDIT] || actorAccess.permissions[PERMISSIONS.AUCTIONS_CREATE];
+    if (method === "GET" && path === "/api/admin/reports/summary") {
+      if (!actorAccess.permissions[PERMISSIONS.REPORTS_VIEW] && !actorAccess.permissions[PERMISSIONS.DATA_EXPORT]) {
+        return json({ ok: false, error: "Rapor yetkiniz yok." }, 403);
+      }
+      const summary = await env.DB.prepare(
+        `SELECT
+          (SELECT COUNT(*) FROM users) AS users,
+          (SELECT COUNT(*) FROM auctions) AS auctions,
+          (SELECT COUNT(*) FROM auctions WHERE status = 'ACTIVE') AS activeAuctions,
+          (SELECT COUNT(*) FROM bids) AS bids`
+      ).first();
+      return json({ ok: true, summary });
+    }
+
+    if (method === "GET" && path === "/api/admin/audit-logs") {
+      if (!actorAccess.permissions[PERMISSIONS.AUDIT_VIEW]) {
+        return json({ ok: false, error: "Denetim kayıtlarını görüntüleme yetkiniz yok." }, 403);
+      }
+      const rows = await env.DB.prepare(
+        `SELECT l.id, l.action, l.created_at, a.name AS actor_name, t.name AS target_name
+         FROM admin_audit_logs l
+         LEFT JOIN users a ON a.id = l.actor_user_id
+         LEFT JOIN users t ON t.id = l.target_user_id
+         ORDER BY l.created_at DESC LIMIT 100`
+      ).all();
+      return json({ ok: true, items: rows.results || [] });
+    }
+
+    const canManageCatalog = actorAccess.permissions[PERMISSIONS.CATALOG_MANAGE];
+    const canViewAuctions = actorAccess.permissions[PERMISSIONS.AUCTIONS_EDIT] ||
+      actorAccess.permissions[PERMISSIONS.AUCTIONS_CREATE] || actorAccess.permissions[PERMISSIONS.AUCTIONS_CLOSE] ||
+      actorAccess.permissions[PERMISSIONS.AUCTIONS_DELETE];
+    const canViewCatalog = canManageCatalog || canViewAuctions;
 
     if (method === "GET" && path === "/api/admin/bootstrap") {
       const users = actorAccess.permissions[PERMISSIONS.USERS_VIEW] ? await getAdminUsersList(env) : [];
-      const catalog = canManageCatalog ? await getCatalogSnapshotSafe(env) : { groups: [], categories: [] };
-      const auctions = canManageCatalog ? await getAdminAuctionsListSafe(env) : [];
+      const catalog = canViewCatalog ? await getCatalogSnapshotSafe(env) : { groups: [], categories: [] };
+      const auctions = canViewAuctions ? await getAdminAuctionsListSafe(env) : [];
       const filterOrdering = actorAccess.permissions[PERMISSIONS.SETTINGS_MANAGE]
         ? await getPublicFilterOptionsSafe(env)
         : { order: emptyFilterOrderOption(), options: emptyFilterOrderOption() };
@@ -1169,7 +1192,7 @@ async function handleApi(request, env, url) {
     }
 
     if (method === "GET" && path === "/api/admin/catalog") {
-      if (!canManageCatalog) {
+      if (!canViewCatalog) {
         return json({ ok: false, error: "Katalog yönetim yetkiniz yok." }, 403);
       }
       return json({ ok: true, ...(await getCatalogSnapshotSafe(env)) });
@@ -1478,7 +1501,7 @@ async function handleApi(request, env, url) {
     }
 
     if (method === "GET" && path === "/api/admin/auctions") {
-      if (!canManageCatalog) {
+      if (!canViewAuctions) {
         return json({ ok: false, error: "İhale görüntüleme yetkiniz yok." }, 403);
       }
       return json({ ok: true, items: await getAdminAuctionsListSafe(env) });
@@ -1492,9 +1515,22 @@ async function handleApi(request, env, url) {
       const body = await readJson(request);
       const validation = await validateAuctionPayload(env, body);
       if (validation.error) return json({ ok: false, error: validation.error }, 400);
+      if (validation.status !== "ACTIVE" && !actorAccess.permissions[PERMISSIONS.AUCTIONS_CLOSE]) {
+        return json({ ok: false, error: "İhale durumunu değiştirme yetkiniz yok." }, 403);
+      }
 
       const existingByLotNo = await findAuctionIdByLotNo(env, validation.lotNo);
+      if (!existingByLotNo?.id && !actorAccess.permissions[PERMISSIONS.AUCTIONS_CREATE]) {
+        return json({ ok: false, error: "İhale ekleme yetkiniz yok." }, 403);
+      }
       if (existingByLotNo?.id) {
+        if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_EDIT]) {
+          return json({ ok: false, error: "Bu ihale numarası zaten kullanılıyor." }, 409);
+        }
+        const current = await env.DB.prepare("SELECT status FROM auctions WHERE id = ?").bind(existingByLotNo.id).first();
+        if (current && current.status !== validation.status && !actorAccess.permissions[PERMISSIONS.AUCTIONS_CLOSE]) {
+          return json({ ok: false, error: "İhale durumunu değiştirme yetkiniz yok." }, 403);
+        }
         try {
           await updateAuctionRecord(env, String(existingByLotNo.id), validation);
         } catch (error) {
@@ -1609,7 +1645,7 @@ async function handleApi(request, env, url) {
     }
 
     if (auctionStatusMatch && method === "POST") {
-      if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_EDIT] && !actorAccess.permissions[PERMISSIONS.AUCTIONS_CLOSE]) {
+      if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_CLOSE]) {
         return json({ ok: false, error: "İhale durumunu değiştirme yetkiniz yok." }, 403);
       }
 
@@ -1645,6 +1681,11 @@ async function handleApi(request, env, url) {
       const body = await readJson(request);
       const validation = await validateAuctionPayload(env, body);
       if (validation.error) return json({ ok: false, error: validation.error }, 400);
+      const currentAuction = await env.DB.prepare("SELECT status FROM auctions WHERE id = ?").bind(auctionId).first();
+      if (!currentAuction) return json({ ok: false, error: "İhale bulunamadı." }, 404);
+      if (validation.status !== currentAuction.status && !actorAccess.permissions[PERMISSIONS.AUCTIONS_CLOSE]) {
+        return json({ ok: false, error: "İhale durumunu değiştirme yetkiniz yok." }, 403);
+      }
 
       const existingByLotNo = await findAuctionIdByLotNo(env, validation.lotNo);
       if (existingByLotNo?.id && String(existingByLotNo.id) !== auctionId) {
@@ -1666,7 +1707,7 @@ async function handleApi(request, env, url) {
     }
 
     if (auctionMatch && method === "DELETE") {
-      if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_EDIT]) {
+      if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_DELETE]) {
         return json({ ok: false, error: "İhale silme yetkiniz yok." }, 403);
       }
 
@@ -1685,34 +1726,83 @@ async function handleApi(request, env, url) {
       return json({ ok: true, items: await getAdminUsersList(env) });
     }
 
+    if (method === "POST" && path === "/api/admin/users/assistants") {
+      if (actorAccess.role !== USER_ROLES.ADMIN) {
+        return json({ ok: false, error: "Yalnızca süper yönetici yardımcı yönetici ekleyebilir." }, 403);
+      }
+      const body = await readJson(request);
+      const email = normalizeEmail(body.email);
+      const name = sanitizeName(body.name);
+      const password = String(body.password || "");
+      if (!String(body.name || "").trim()) return json({ ok: false, error: "Ad soyad zorunludur." }, 400);
+      if (!isValidEmail(email)) return json({ ok: false, error: "Geçerli bir e-posta girin." }, 400);
+      if (password.length < MIN_PASSWORD_LENGTH) {
+        return json({ ok: false, error: `Şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.` }, 400);
+      }
+      if (getBootstrapRoleForEmail(env, email) === USER_ROLES.ADMIN ||
+          email === normalizeEmail(env.ADMIN_BOOTSTRAP_EMAIL || "")) {
+        return json({ ok: false, error: "Bu e-posta süper yönetici için ayrılmıştır." }, 400);
+      }
+      const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+      if (existing) return json({ ok: false, error: "Bu e-posta zaten kayıtlı. Kullanıcı listesinden rolünü değiştirebilirsiniz." }, 409);
+
+      const userId = crypto.randomUUID();
+      const passwordHash = await hashPassword(password);
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO users (id, email, name, password_hash, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+            .bind(userId, email, name, passwordHash),
+          env.DB.prepare("INSERT INTO user_roles (user_id, role, created_at, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+            .bind(userId, USER_ROLES.MANAGER),
+          ...newAssistantPermissionStatements(env, userId, session.user.id),
+        ]);
+      } catch (error) {
+        if (await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first()) {
+          return json({ ok: false, error: "Bu e-posta zaten kayıtlı. Kullanıcı listesinden rolünü değiştirebilirsiniz." }, 409);
+        }
+        throw error;
+      }
+      if (isEmailVerificationRequired(env)) {
+        const token = await createEmailVerifyToken(env, userId);
+        const verifyUrl = `${getBaseUrl(request, env)}/?verify=${encodeURIComponent(token)}`;
+        await sendAuthEmail(env, email, "E-posta Doğrulama", `Hesabınızı doğrulamak için bu bağlantıyı açın: ${verifyUrl}`);
+      }
+      await writeAdminAuditLog(env, session.user.id, userId, "user.assistant.create", {});
+      return json({ ok: true, id: userId, message: "Yardımcı yönetici oluşturuldu." }, 201);
+    }
+
     const roleMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
     if (method === "POST" && roleMatch) {
-      if (!actorAccess.permissions[PERMISSIONS.USERS_PERMISSIONS]) {
+      if (actorAccess.role !== USER_ROLES.ADMIN) {
         return json({ ok: false, error: "Rol güncelleme yetkiniz yok." }, 403);
       }
 
       const targetUserId = decodeURIComponent(String(roleMatch[1] || ""));
       const body = await readJson(request);
-      const nextRole = normalizeRole(body.role);
+      const nextRole = String(body.role || "").trim().toLowerCase();
 
-      if (!isValidRole(nextRole)) {
+      if (nextRole !== USER_ROLES.MEMBER && nextRole !== USER_ROLES.MANAGER) {
         return json({ ok: false, error: "Geçersiz rol seçimi." }, 400);
       }
 
       const targetUser = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(targetUserId).first();
       if (!targetUser) return json({ ok: false, error: "Kullanıcı bulunamadı." }, 404);
 
-      if (targetUserId === session.user.id && nextRole === USER_ROLES.MEMBER) {
-        return json({ ok: false, error: "Kendi rolünüzü standart kullanıcıya düşüremezsiniz." }, 400);
+      const targetAccessBefore = await getUserAccess(env, targetUserId, targetUser.email);
+      if (targetAccessBefore.role === USER_ROLES.ADMIN || targetUserId === session.user.id) {
+        return json({ ok: false, error: "Süper yönetici rolü bu ekrandan değiştirilemez." }, 400);
       }
 
-      await env.DB.prepare(
-        `INSERT INTO user_roles (user_id, role, created_at, updated_at)
-         VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-         ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, updated_at = CURRENT_TIMESTAMP`
-      )
-        .bind(targetUserId, nextRole)
-        .run();
+      if (targetAccessBefore.role !== nextRole) {
+        await env.DB.batch([
+          env.DB.prepare(`INSERT INTO user_roles (user_id, role, created_at, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, updated_at = CURRENT_TIMESTAMP`)
+            .bind(targetUserId, nextRole),
+          env.DB.prepare("DELETE FROM user_permission_overrides WHERE user_id = ?").bind(targetUserId),
+          ...(nextRole === USER_ROLES.MANAGER ? newAssistantPermissionStatements(env, targetUserId, session.user.id) : []),
+        ]);
+      }
 
       await writeAdminAuditLog(env, session.user.id, targetUserId, "user.role.update", {
         role: nextRole,
@@ -1729,7 +1819,7 @@ async function handleApi(request, env, url) {
 
     const permissionMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/permissions$/);
     if (method === "POST" && permissionMatch) {
-      if (!actorAccess.permissions[PERMISSIONS.USERS_PERMISSIONS]) {
+      if (actorAccess.role !== USER_ROLES.ADMIN) {
         return json({ ok: false, error: "Yetki güncelleme yetkiniz yok." }, 403);
       }
 
@@ -1740,12 +1830,18 @@ async function handleApi(request, env, url) {
       if (!isKnownPermission(permissionKey)) {
         return json({ ok: false, error: "Geçersiz yetki anahtarı." }, 400);
       }
+      if (permissionKey === PERMISSIONS.USERS_PERMISSIONS) {
+        return json({ ok: false, error: "Rol ve yetki yönetimi yalnızca süper yöneticiye aittir." }, 400);
+      }
 
       const targetUser = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(targetUserId).first();
       if (!targetUser) return json({ ok: false, error: "Kullanıcı bulunamadı." }, 404);
       const targetAccessBefore = await getUserAccess(env, targetUserId, targetUser.email);
       if (targetAccessBefore.role === USER_ROLES.ADMIN) {
         return json({ ok: false, error: "Admin kullanıcısının yetkileri sınırsızdır ve değiştirilemez." }, 400);
+      }
+      if (targetAccessBefore.role !== USER_ROLES.MANAGER) {
+        return json({ ok: false, error: "Önce kullanıcıyı yardımcı yönetici olarak atayın." }, 400);
       }
 
       if (
@@ -1780,7 +1876,7 @@ async function handleApi(request, env, url) {
 
     const passwordMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/password$/);
     if (method === "POST" && passwordMatch) {
-      if (!actorAccess.permissions[PERMISSIONS.USERS_PERMISSIONS]) {
+      if (actorAccess.role !== USER_ROLES.ADMIN) {
         return json({ ok: false, error: "Kullanıcı şifresi değiştirme yetkiniz yok." }, 403);
       }
 
@@ -1833,6 +1929,10 @@ async function handleApi(request, env, url) {
       const targetUser = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(targetUserId).first();
       if (!targetUser) return json({ ok: false, error: "Kullanıcı bulunamadı." }, 404);
 
+      if (!(await canManageUserTarget(env, actorAccess.role, targetUserId, targetUser.email))) {
+        return json({ ok: false, error: "Bu yönetici hesabını değiştiremezsiniz." }, 403);
+      }
+
       if (disabled) {
         await env.DB.batch([
           env.DB.prepare(
@@ -1868,6 +1968,10 @@ async function handleApi(request, env, url) {
       const targetUser = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(targetUserId).first();
       if (!targetUser) return json({ ok: false, error: "Kullanıcı bulunamadı." }, 404);
 
+      if (!(await canManageUserTarget(env, actorAccess.role, targetUserId, targetUser.email))) {
+        return json({ ok: false, error: "Bu yönetici hesabının oturumlarını sonlandıramazsınız." }, 403);
+      }
+
       await env.DB.prepare("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL")
         .bind(targetUserId)
         .run();
@@ -1883,8 +1987,11 @@ async function handleApi(request, env, url) {
           return json({ ok: false, error: "Kullanıcı onaylama yetkiniz yok." }, 403);
         }
         const targetUserId = decodeURIComponent(String(approveMatch[1] || ""));
-        const targetUser = await env.DB.prepare("SELECT id, status FROM users WHERE id = ?").bind(targetUserId).first();
+        const targetUser = await env.DB.prepare("SELECT id, email, status FROM users WHERE id = ?").bind(targetUserId).first();
         if (!targetUser) return json({ ok: false, error: "Kullanıcı bulunamadı." }, 404);
+        if (!(await canManageUserTarget(env, actorAccess.role, targetUserId, targetUser.email))) {
+          return json({ ok: false, error: "Bu yönetici hesabını değiştiremezsiniz." }, 403);
+        }
         if (targetUser.status !== "pending") return json({ ok: false, error: "Bu kullanıcı onay beklememektedir." }, 400);
         await env.DB.prepare(
           "UPDATE users SET status = 'active', email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?"
@@ -1901,8 +2008,11 @@ async function handleApi(request, env, url) {
           return json({ ok: false, error: "Kullanıcı reddetme yetkiniz yok." }, 403);
         }
         const targetUserId = decodeURIComponent(String(rejectMatch[1] || ""));
-        const targetUser = await env.DB.prepare("SELECT id, status FROM users WHERE id = ?").bind(targetUserId).first();
+        const targetUser = await env.DB.prepare("SELECT id, email, status FROM users WHERE id = ?").bind(targetUserId).first();
         if (!targetUser) return json({ ok: false, error: "Kullanıcı bulunamadı." }, 404);
+        if (!(await canManageUserTarget(env, actorAccess.role, targetUserId, targetUser.email))) {
+          return json({ ok: false, error: "Bu yönetici hesabını değiştiremezsiniz." }, 403);
+        }
         if (targetUser.status !== "pending") return json({ ok: false, error: "Bu kullanıcı onay beklememektedir." }, 400);
         await env.DB.prepare(
           "UPDATE users SET status = 'disabled', disabled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
@@ -1921,9 +2031,9 @@ async function handleApi(request, env, url) {
       if (targetUserId === session.user.id) {
         return json({ ok: false, error: "Kendinizi silemezsiniz." }, 400);
       }
-      const targetUser = await env.DB.prepare("SELECT id, role FROM users WHERE id = ?").bind(targetUserId).first();
+      const targetUser = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(targetUserId).first();
       if (!targetUser) return json({ ok: false, error: "Kullanıcı bulunamadı." }, 404);
-      if (targetUser.role === USER_ROLES.ADMIN) {
+      if ((await getUserAccess(env, targetUserId, targetUser.email)).role === USER_ROLES.ADMIN) {
         return json({ ok: false, error: "Admin kullanıcı silinemez." }, 400);
       }
       await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(targetUserId).run();
@@ -2190,158 +2300,26 @@ async function ensureUserRole(env, userId, email, db = env.DB) {
   }
 }
 
-function getBootstrapAdminCredentialsList(env) {
-  const list = [
-    { email: normalizeEmail("gokcek@outlook.com"), password: "123456" },
-  ];
-
-  const envEmail = normalizeEmail(env.ADMIN_BOOTSTRAP_EMAIL || "");
-  const envPassword = String(env.ADMIN_BOOTSTRAP_PASSWORD || "");
-  if (isValidEmail(envEmail) && envPassword) {
-    const duplicate = list.some((item) => item.email === envEmail && item.password === envPassword);
-    if (!duplicate) {
-      list.push({ email: envEmail, password: envPassword });
-    }
-  }
-
-  return list;
-}
-
-function matchesBootstrapAdminCredentials(env, email, password) {
-  const normalizedEmail = normalizeEmail(email);
-  const rawPassword = String(password || "");
-  const list = getBootstrapAdminCredentialsList(env);
-  return list.some((creds) => creds.email === normalizedEmail && creds.password === rawPassword);
-}
-
 async function ensureBootstrapAdminUser(env, db = env.DB) {
-  const list = getBootstrapAdminCredentialsList(env);
-  for (const creds of list) {
-    if (!isValidEmail(creds.email) || !creds.password) continue;
-    await ensureSingleBootstrapAdminUser(env, creds.email, creds.password, db);
-  }
-}
+  const email = normalizeEmail(env.ADMIN_BOOTSTRAP_EMAIL || "");
+  const password = String(env.ADMIN_BOOTSTRAP_PASSWORD || "");
+  if (!isValidEmail(email) || password.length < MIN_PASSWORD_LENGTH) return;
 
-async function ensureSingleBootstrapAdminUser(env, adminEmail, adminPassword, db = env.DB) {
-  if (!isValidEmail(adminEmail) || !adminPassword) return;
+  const existing = await db.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (existing) return;
 
+  const userId = crypto.randomUUID();
+  const passwordHash = await hashPassword(password);
   try {
-    const existing = await db.prepare(
-      "SELECT id, email, password_hash FROM users WHERE email = ?"
-    )
-      .bind(adminEmail)
-      .first();
-
-    if (!existing) {
-      const userId = crypto.randomUUID();
-      const passwordHash = await hashPassword(adminPassword);
-      await db.prepare(
-        "INSERT INTO users (id, email, name, password_hash, email_verified_at, created_at, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
-      )
-        .bind(userId, adminEmail, "Platform Yoneticisi", passwordHash)
-        .run();
-
-      try {
-        await db.prepare(
-          "INSERT INTO user_roles (user_id, role, created_at, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, updated_at = CURRENT_TIMESTAMP"
-        )
-          .bind(userId, USER_ROLES.ADMIN)
-          .run();
-      } catch (roleError) {
-        console.warn("Bootstrap admin rol yazimi atlandi (migration bekleniyor olabilir):", roleError);
-      }
-      return;
-    }
-
-    await db.prepare(
-      "UPDATE users SET email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP), disabled_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-    )
-      .bind(existing.id)
-      .run();
-
-    const passOk = await verifyPassword(adminPassword, existing.password_hash);
-    if (!passOk) {
-      const passwordHash = await hashPassword(adminPassword);
-      await db.prepare("UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-        .bind(passwordHash, existing.id)
-        .run();
-    }
-
-    try {
-      await db.prepare(
-        "INSERT INTO user_roles (user_id, role, created_at, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, updated_at = CURRENT_TIMESTAMP"
-      )
-        .bind(existing.id, USER_ROLES.ADMIN)
-        .run();
-    } catch (roleError) {
-      console.warn("Bootstrap admin rol yazimi atlandi (migration bekleniyor olabilir):", roleError);
-    }
+    await db.batch([
+      db.prepare("INSERT INTO users (id, email, name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+        .bind(userId, email, "Platform Yöneticisi", passwordHash),
+      db.prepare("INSERT INTO user_roles (user_id, role, created_at, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+        .bind(userId, USER_ROLES.ADMIN),
+    ]);
   } catch (error) {
-    console.error("Bootstrap admin hazirlama hatasi:", error);
-  }
-}
-
-async function forceBootstrapAdminLogin(env, request, db, email, password) {
-  try {
-    const normalizedEmail = normalizeEmail(email);
-    const userName = "Platform Yoneticisi";
-    const passwordHash = await hashPassword(String(password || ""));
-    const existing = await db.prepare("SELECT id FROM users WHERE email = ?").bind(normalizedEmail).first();
-    const targetUserId = existing?.id || "bootstrap-admin-gokcek";
-
-    await db.prepare(
-      `INSERT INTO users (id, email, name, password_hash, email_verified_at, disabled_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-       ON CONFLICT(email) DO UPDATE SET
-         name = excluded.name,
-         password_hash = excluded.password_hash,
-         email_verified_at = COALESCE(users.email_verified_at, CURRENT_TIMESTAMP),
-         disabled_at = NULL,
-         updated_at = CURRENT_TIMESTAMP`
-    )
-      .bind(targetUserId, normalizedEmail, userName, passwordHash)
-      .run();
-
-    try {
-      await db.prepare(
-        `INSERT INTO user_roles (user_id, role, created_at, updated_at)
-         VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-         ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, updated_at = CURRENT_TIMESTAMP`
-      )
-        .bind(targetUserId, USER_ROLES.ADMIN)
-        .run();
-    } catch {
-      // migration gelmemis olabilir; bu durumda rol fallback'i devreye girer
-    }
-
-    const access = await getUserAccess(env, targetUserId, normalizedEmail, db);
-    const { cookie, expiresAt } = await createSession(env, request, targetUserId, db);
-    const headers = new Headers({ "content-type": "application/json; charset=utf-8" });
-    headers.append("set-cookie", cookie);
-
-    const response = new Response(
-      JSON.stringify({
-        ok: true,
-        message: "Giriş başarılı.",
-        expiresAt,
-        user: {
-          id: targetUserId,
-          email: normalizedEmail,
-          name: userName,
-          emailVerified: true,
-          role: access.role,
-          permissions: access.permissions,
-        },
-      }),
-      { status: 200, headers }
-    );
-    return { ok: true, response };
-  } catch (error) {
-    console.error("Force bootstrap admin login hatasi:", error);
-    return {
-      ok: false,
-      error: `Force bootstrap admin login hatasi: ${error instanceof Error ? error.message : String(error)}`,
-    };
+    // Another login may have created the account first.
+    if (!(await db.prepare("SELECT id FROM users WHERE email = ?").bind(email).first())) throw error;
   }
 }
 
@@ -2361,13 +2339,29 @@ async function getUserAccess(env, userId, email = "", db = env.DB) {
       overrides[key] = Number(row.is_enabled || 0) === 1;
     }
   } catch (error) {
-    console.warn("user_permission_overrides tablosu hazir degil, rol bazli yetkiler kullaniliyor:", error);
+    console.error("Kullanıcı yetkileri okunamadı:", error);
+    throw error;
   }
 
   return {
     role,
     permissions: buildRolePermissions(role, overrides),
   };
+}
+
+async function canManageUserTarget(env, actorRole, targetUserId, email) {
+  if (actorRole === USER_ROLES.ADMIN) return true;
+  if (getBootstrapRoleForEmail(env, email) === USER_ROLES.ADMIN) return false;
+  const row = await env.DB.prepare("SELECT role FROM user_roles WHERE user_id = ?").bind(targetUserId).first();
+  return !row || row.role === USER_ROLES.MEMBER;
+}
+
+function newAssistantPermissionStatements(env, userId, actorId) {
+  return Array.from(MANAGER_DEFAULT_PERMISSIONS)
+    .filter((key) => key !== PERMISSIONS.ADMIN_PANEL_ACCESS)
+    .map((key) => env.DB.prepare(
+      "INSERT INTO user_permission_overrides (user_id, permission_key, is_enabled, updated_at, updated_by) VALUES (?, ?, 0, CURRENT_TIMESTAMP, ?)"
+    ).bind(userId, key, actorId));
 }
 
 function buildRolePermissions(role, overrides: Record<string, boolean> = {}) {
@@ -2393,7 +2387,7 @@ function buildRolePermissions(role, overrides: Record<string, boolean> = {}) {
       value = overrides[key] === true;
     }
 
-    permissions[key] = value;
+    permissions[key] = key === PERMISSIONS.USERS_PERMISSIONS ? false : value;
   }
 
   return permissions;
@@ -2405,18 +2399,21 @@ function isKnownPermission(permissionKey) {
 
 function permissionLabel(permissionKey) {
   const labels: Record<string, string> = {
-    [PERMISSIONS.ADMIN_PANEL_ACCESS]: "Admin panel erişimi",
+    [PERMISSIONS.ADMIN_PANEL_ACCESS]: "Yönetim paneline erişebilir",
     [PERMISSIONS.BIDS_PLACE]: "Teklif verebilir",
     [PERMISSIONS.USERS_VIEW]: "Kullanıcıları görüntüleyebilir",
     [PERMISSIONS.USERS_BLOCK]: "Kullanıcıyı pasife alabilir",
-    [PERMISSIONS.USERS_PERMISSIONS]: "Rol/yetki düzenleyebilir",
+    [PERMISSIONS.USERS_PERMISSIONS]: "Rol ve yetki yönetimi (yalnızca süper yönetici)",
     [PERMISSIONS.USERS_SESSIONS_REVOKE]: "Oturum sonlandırabilir",
+    [PERMISSIONS.CATALOG_MANAGE]: "Ürün grubu ve kategorileri yönetebilir",
     [PERMISSIONS.AUCTIONS_CREATE]: "İhale oluşturabilir",
     [PERMISSIONS.AUCTIONS_EDIT]: "İhale düzenleyebilir",
-    [PERMISSIONS.AUCTIONS_CLOSE]: "İhale kapatabilir",
+    [PERMISSIONS.AUCTIONS_CLOSE]: "İhaleleri aktif veya pasif yapabilir",
+    [PERMISSIONS.AUCTIONS_DELETE]: "İhale silebilir",
     [PERMISSIONS.REPORTS_VIEW]: "Raporları görüntüleyebilir",
     [PERMISSIONS.DATA_EXPORT]: "Veri dışa aktarabilir",
-    [PERMISSIONS.SETTINGS_MANAGE]: "Sistem ayarı yönetebilir",
+    [PERMISSIONS.AUDIT_VIEW]: "Denetim kayıtlarını görüntüleyebilir",
+    [PERMISSIONS.SETTINGS_MANAGE]: "Sistem, içerik ve üyelik ayarlarını yönetebilir",
   };
   return labels[permissionKey] || permissionKey;
 }
@@ -2426,11 +2423,6 @@ function normalizeRole(role) {
   if (value === USER_ROLES.ADMIN) return USER_ROLES.ADMIN;
   if (value === USER_ROLES.MANAGER) return USER_ROLES.MANAGER;
   return USER_ROLES.MEMBER;
-}
-
-function isValidRole(role) {
-  const normalized = normalizeRole(role);
-  return normalized === USER_ROLES.ADMIN || normalized === USER_ROLES.MANAGER || normalized === USER_ROLES.MEMBER;
 }
 
 function getBootstrapRoleForEmail(env, email) {
