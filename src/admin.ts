@@ -653,9 +653,14 @@ function bindUserEvents() {
     const submitBtn = assistantForm.querySelector('button[type="submit"]') as HTMLButtonElement;
     const data = new FormData(assistantForm);
     await safeAction(submitBtn, async () => {
-      const result = await apiFetch("/api/admin/users/assistants", {
+      const result = await apiFetch("/api/admin/users", {
         method: "POST",
-        body: { name: data.get("name"), email: data.get("email"), password: data.get("password") },
+        body: {
+          name: data.get("name"),
+          email: data.get("email"),
+          password: data.get("password"),
+          role: data.get("role"),
+        },
       });
       assistantForm.reset();
       assistantForm.classList.add("hide");
@@ -666,7 +671,7 @@ function bindUserEvents() {
       await loadUsers();
       renderUsers();
       renderStats();
-      setStatus("Yardımcı yönetici oluşturuldu. Yetkilerini aşağıdan düzenleyebilirsiniz.", "ok");
+      setStatus(String(result.message || "Kullanıcı oluşturuldu."), "ok");
     });
   });
 
@@ -1684,11 +1689,11 @@ function renderUserDetail(user: any) {
         <span class="badge ${roleBadgeClass}">${userRoleLabel(role)}</span>
         <span class="badge">${user.accountType === "ticari" ? "Ticari" : "Bireysel"}</span>
         <select class="roleSelect" data-action="change-role" data-user-id="${escapeHtml(user.id)}" ${
-          !isSuperAdmin || isAdminUser ? "disabled" : ""
+          !isSuperAdmin || String(user.id) === String(state.currentUser?.id || "") ? "disabled" : ""
         }>
           <option value="member" ${role === ROLE_MEMBER ? "selected" : ""}>Standart kullanıcı</option>
           <option value="manager" ${role === ROLE_MANAGER ? "selected" : ""}>Yardımcı yönetici</option>
-          ${isAdminUser ? '<option value="admin" selected>Süper yönetici</option>' : ""}
+          <option value="admin" ${role === ROLE_ADMIN ? "selected" : ""}>Süper yönetici</option>
         </select>
       </div>
     </div>

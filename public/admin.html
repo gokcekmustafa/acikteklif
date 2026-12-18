@@ -71,17 +71,24 @@
           <div class="usersLayout">
             <aside class="usersMaster">
               <div class="usersMasterTitle">Kullanıcılar</div>
-              <button class="miniBtn success hide" id="openAssistantFormBtn" type="button">Yardımcı yönetici ekle</button>
+              <button class="miniBtn success hide" id="openAssistantFormBtn" type="button">Kullanıcı ekle</button>
               <form id="assistantForm" class="assistantForm hide">
                 <label>Ad soyad <input name="name" type="text" maxlength="100" autocomplete="name" required></label>
                 <label>E-posta <input name="email" type="email" autocomplete="email" required></label>
                 <label>Şifre <input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+                <label>Rol
+                  <select name="role" required>
+                    <option value="member" selected>Standart kullanıcı</option>
+                    <option value="manager">Yardımcı yönetici</option>
+                    <option value="admin">Süper yönetici</option>
+                  </select>
+                </label>
                 <div class="assistantFormActions">
                   <button class="miniBtn success" type="submit">Oluştur</button>
                   <button class="miniBtn" id="cancelAssistantFormBtn" type="button">Vazgeç</button>
                 </div>
               </form>
-              <p class="assistantHint hide" id="assistantHint">Kayıtlı bir kullanıcıyı da yardımcı yönetici yapabilirsiniz. Yeni yardımcılar için yetkileri kişi bazında açın.</p>
+              <p class="assistantHint hide" id="assistantHint">Yeni kullanıcı oluşturabilir veya mevcut bir kullanıcının rolünü değiştirebilirsiniz. Yardımcı yöneticilerin yetkilerini kişi bazında açıp kapatabilirsiniz.</p>
               <div class="userList" id="userList"></div>
             </aside>
             <article class="usersDetail" id="userDetail"></article>

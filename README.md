@@ -87,10 +87,11 @@ ADMIN_BOOTSTRAP_EMAIL = "admin@firma.com"
 `npx wrangler secret put ADMIN_BOOTSTRAP_PASSWORD` ile tanımlayın.
 Hesap zaten varsa şifresi otomatik değiştirilmez.
 
-Yardımcı yöneticileri Kullanıcı Yönetimi bölümünden ekleyebilir veya mevcut
-bir kullanıcının rolünü değiştirebilirsiniz. Yetkiler kişi bazında açılıp
-kapatılır. Rol değiştirildiğinde kişiye özel yetki ayarları sıfırlanır.
-Rol ve yetki yönetimi yalnızca süper yöneticiye açıktır.
+Kullanıcı Yönetimi bölümünden yeni kullanıcı ekleyebilir, mevcut bir
+kullanıcının rolünü standart kullanıcı, yardımcı yönetici veya süper
+yönetici olarak değiştirebilirsiniz. Yardımcı yöneticilerin yetkileri kişi
+bazında açılıp kapatılır. Rol değiştirildiğinde kişiye özel yetki ayarları
+sıfırlanır. Rol ve yetki yönetimi yalnızca süper yöneticiye açıktır.
 
 10. Frontend TS derle:
 ```bash

@@ -1726,49 +1726,13 @@ async function handleApi(request, env, url) {
       return json({ ok: true, items: await getAdminUsersList(env) });
     }
 
-    if (method === "POST" && path === "/api/admin/users/assistants") {
+    if (method === "POST" && (path === "/api/admin/users" || path === "/api/admin/users/assistants")) {
       if (actorAccess.role !== USER_ROLES.ADMIN) {
-        return json({ ok: false, error: "Yalnızca süper yönetici yardımcı yönetici ekleyebilir." }, 403);
+        return json({ ok: false, error: "Yalnızca süper yönetici kullanıcı ekleyebilir." }, 403);
       }
       const body = await readJson(request);
-      const email = normalizeEmail(body.email);
-      const name = sanitizeName(body.name);
-      const password = String(body.password || "");
-      if (!String(body.name || "").trim()) return json({ ok: false, error: "Ad soyad zorunludur." }, 400);
-      if (!isValidEmail(email)) return json({ ok: false, error: "Geçerli bir e-posta girin." }, 400);
-      if (password.length < MIN_PASSWORD_LENGTH) {
-        return json({ ok: false, error: `Şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.` }, 400);
-      }
-      if (getBootstrapRoleForEmail(env, email) === USER_ROLES.ADMIN ||
-          email === normalizeEmail(env.ADMIN_BOOTSTRAP_EMAIL || "")) {
-        return json({ ok: false, error: "Bu e-posta süper yönetici için ayrılmıştır." }, 400);
-      }
-      const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-      if (existing) return json({ ok: false, error: "Bu e-posta zaten kayıtlı. Kullanıcı listesinden rolünü değiştirebilirsiniz." }, 409);
-
-      const userId = crypto.randomUUID();
-      const passwordHash = await hashPassword(password);
-      try {
-        await env.DB.batch([
-          env.DB.prepare("INSERT INTO users (id, email, name, password_hash, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-            .bind(userId, email, name, passwordHash),
-          env.DB.prepare("INSERT INTO user_roles (user_id, role, created_at, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-            .bind(userId, USER_ROLES.MANAGER),
-          ...newAssistantPermissionStatements(env, userId, session.user.id),
-        ]);
-      } catch (error) {
-        if (await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first()) {
-          return json({ ok: false, error: "Bu e-posta zaten kayıtlı. Kullanıcı listesinden rolünü değiştirebilirsiniz." }, 409);
-        }
-        throw error;
-      }
-      if (isEmailVerificationRequired(env)) {
-        const token = await createEmailVerifyToken(env, userId);
-        const verifyUrl = `${getBaseUrl(request, env)}/?verify=${encodeURIComponent(token)}`;
-        await sendAuthEmail(env, email, "E-posta Doğrulama", `Hesabınızı doğrulamak için bu bağlantıyı açın: ${verifyUrl}`);
-      }
-      await writeAdminAuditLog(env, session.user.id, userId, "user.assistant.create", {});
-      return json({ ok: true, id: userId, message: "Yardımcı yönetici oluşturuldu." }, 201);
+      const defaultRole = path === "/api/admin/users/assistants" ? USER_ROLES.MANAGER : USER_ROLES.MEMBER;
+      return createManagedUser(request, env, session, body, defaultRole);
     }
 
     const roleMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
@@ -1781,17 +1745,24 @@ async function handleApi(request, env, url) {
       const body = await readJson(request);
       const nextRole = String(body.role || "").trim().toLowerCase();
 
-      if (nextRole !== USER_ROLES.MEMBER && nextRole !== USER_ROLES.MANAGER) {
+      if (nextRole !== USER_ROLES.MEMBER && nextRole !== USER_ROLES.MANAGER && nextRole !== USER_ROLES.ADMIN) {
         return json({ ok: false, error: "Geçersiz rol seçimi." }, 400);
       }
 
       const targetUser = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(targetUserId).first();
       if (!targetUser) return json({ ok: false, error: "Kullanıcı bulunamadı." }, 404);
 
-      const targetAccessBefore = await getUserAccess(env, targetUserId, targetUser.email);
-      if (targetAccessBefore.role === USER_ROLES.ADMIN || targetUserId === session.user.id) {
-        return json({ ok: false, error: "Süper yönetici rolü bu ekrandan değiştirilemez." }, 400);
+      if (targetUserId === session.user.id) {
+        return json({ ok: false, error: "Kendi rolünüzü bu ekrandan değiştiremezsiniz." }, 400);
       }
+
+      const targetBootstrapRole = getBootstrapRoleForEmail(env, targetUser.email);
+      if (targetBootstrapRole === USER_ROLES.ADMIN ||
+          normalizeEmail(targetUser.email) === normalizeEmail(env.ADMIN_BOOTSTRAP_EMAIL || "")) {
+        return json({ ok: false, error: "Bu kullanıcı süper yönetici olarak tanımlı olduğu için rolü değiştirilemez." }, 400);
+      }
+
+      const targetAccessBefore = await getUserAccess(env, targetUserId, targetUser.email);
 
       if (targetAccessBefore.role !== nextRole) {
         await env.DB.batch([
@@ -2362,6 +2333,67 @@ function newAssistantPermissionStatements(env, userId, actorId) {
     .map((key) => env.DB.prepare(
       "INSERT INTO user_permission_overrides (user_id, permission_key, is_enabled, updated_at, updated_by) VALUES (?, ?, 0, CURRENT_TIMESTAMP, ?)"
     ).bind(userId, key, actorId));
+}
+
+async function createManagedUser(request, env, session, body, defaultRole) {
+  const email = normalizeEmail(body.email);
+  const name = sanitizeName(body.name);
+  const password = String(body.password || "");
+  const role = String(body.role || defaultRole || USER_ROLES.MEMBER).trim().toLowerCase();
+  const allowedRoles: string[] = [USER_ROLES.MEMBER, USER_ROLES.MANAGER, USER_ROLES.ADMIN];
+
+  if (!allowedRoles.includes(role)) {
+    return json({ ok: false, error: "Geçersiz rol seçimi." }, 400);
+  }
+  if (!String(body.name || "").trim()) return json({ ok: false, error: "Ad soyad zorunludur." }, 400);
+  if (!isValidEmail(email)) return json({ ok: false, error: "Geçerli bir e-posta girin." }, 400);
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return json({ ok: false, error: `Şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.` }, 400);
+  }
+  if (getBootstrapRoleForEmail(env, email) === USER_ROLES.ADMIN ||
+      email === normalizeEmail(env.ADMIN_BOOTSTRAP_EMAIL || "")) {
+    return json({ ok: false, error: "Bu e-posta süper yönetici için ayrılmıştır." }, 400);
+  }
+
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (existing) {
+    return json({ ok: false, error: "Bu e-posta zaten kayıtlı. Kullanıcı listesinden rolünü değiştirebilirsiniz." }, 409);
+  }
+
+  const userId = crypto.randomUUID();
+  const passwordHash = await hashPassword(password);
+  const statements = [
+    env.DB.prepare("INSERT INTO users (id, email, name, password_hash, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+      .bind(userId, email, name, passwordHash),
+    env.DB.prepare("INSERT INTO user_roles (user_id, role, created_at, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+      .bind(userId, role),
+  ];
+  if (role === USER_ROLES.MANAGER) {
+    statements.push(...newAssistantPermissionStatements(env, userId, session.user.id));
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    if (await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first()) {
+      return json({ ok: false, error: "Bu e-posta zaten kayıtlı. Kullanıcı listesinden rolünü değiştirebilirsiniz." }, 409);
+    }
+    throw error;
+  }
+
+  if (isEmailVerificationRequired(env)) {
+    const token = await createEmailVerifyToken(env, userId);
+    const verifyUrl = `${getBaseUrl(request, env)}/?verify=${encodeURIComponent(token)}`;
+    await sendAuthEmail(env, email, "E-posta Doğrulama", `Hesabınızı doğrulamak için bu bağlantıyı açın: ${verifyUrl}`);
+  }
+
+  await writeAdminAuditLog(env, session.user.id, userId, "user.create", { role });
+  const roleLabel = role === USER_ROLES.ADMIN
+    ? "Süper yönetici"
+    : role === USER_ROLES.MANAGER
+      ? "Yardımcı yönetici"
+      : "Kullanıcı";
+  return json({ ok: true, id: userId, role, message: `${roleLabel} oluşturuldu.` }, 201);
 }
 
 function buildRolePermissions(role, overrides: Record<string, boolean> = {}) {
