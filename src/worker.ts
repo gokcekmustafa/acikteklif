@@ -24,6 +24,8 @@ const PERMISSIONS = {
   AUCTIONS_EDIT: "auctions.edit",
   AUCTIONS_CLOSE: "auctions.close",
   AUCTIONS_DELETE: "auctions.delete",
+  AUCTIONS_BIDS_VIEW: "auctions.bids.view",
+  AUCTIONS_LAYOUT: "auctions.layout",
   REPORTS_VIEW: "reports.view",
   DATA_EXPORT: "data.export",
   AUDIT_VIEW: "audit.view",
@@ -1155,7 +1157,8 @@ async function handleApi(request, env, url) {
     const canManageCatalog = actorAccess.permissions[PERMISSIONS.CATALOG_MANAGE];
     const canViewAuctions = actorAccess.permissions[PERMISSIONS.AUCTIONS_EDIT] ||
       actorAccess.permissions[PERMISSIONS.AUCTIONS_CREATE] || actorAccess.permissions[PERMISSIONS.AUCTIONS_CLOSE] ||
-      actorAccess.permissions[PERMISSIONS.AUCTIONS_DELETE];
+      actorAccess.permissions[PERMISSIONS.AUCTIONS_DELETE] || actorAccess.permissions[PERMISSIONS.AUCTIONS_BIDS_VIEW] ||
+      actorAccess.permissions[PERMISSIONS.AUCTIONS_LAYOUT];
     const canViewCatalog = canManageCatalog || canViewAuctions;
 
     if (method === "GET" && path === "/api/admin/bootstrap") {
@@ -1231,7 +1234,7 @@ async function handleApi(request, env, url) {
     }
 
     if (method === "POST" && path === "/api/admin/vehicle-condition-layout") {
-      if (!actorAccess.permissions[PERMISSIONS.SETTINGS_MANAGE]) {
+      if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_LAYOUT]) {
         return json({ ok: false, error: "Sema ayari guncelleme yetkiniz yok." }, 403);
       }
       const body = await readJson(request);
@@ -1508,7 +1511,7 @@ async function handleApi(request, env, url) {
     }
 
     if (method === "POST" && path === "/api/admin/auctions") {
-      if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_CREATE] && !actorAccess.permissions[PERMISSIONS.AUCTIONS_EDIT]) {
+      if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_CREATE]) {
         return json({ ok: false, error: "İhale ekleme yetkiniz yok." }, 403);
       }
 
@@ -1520,29 +1523,9 @@ async function handleApi(request, env, url) {
       }
 
       const existingByLotNo = await findAuctionIdByLotNo(env, validation.lotNo);
-      if (!existingByLotNo?.id && !actorAccess.permissions[PERMISSIONS.AUCTIONS_CREATE]) {
-        return json({ ok: false, error: "İhale ekleme yetkiniz yok." }, 403);
-      }
       if (existingByLotNo?.id) {
-        if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_EDIT]) {
-          return json({ ok: false, error: "Bu ihale numarası zaten kullanılıyor." }, 409);
-        }
-        const current = await env.DB.prepare("SELECT status FROM auctions WHERE id = ?").bind(existingByLotNo.id).first();
-        if (current && current.status !== validation.status && !actorAccess.permissions[PERMISSIONS.AUCTIONS_CLOSE]) {
-          return json({ ok: false, error: "İhale durumunu değiştirme yetkiniz yok." }, 403);
-        }
-        try {
-          await updateAuctionRecord(env, String(existingByLotNo.id), validation);
-        } catch (error) {
-          console.error("Admin auction upsert update failed:", error);
-          const mapped = mapAuctionMutationError(error, "İhale kaydedilemedi. Lütfen alanları kontrol edip tekrar deneyin.");
-          return json({ ok: false, error: mapped.error }, mapped.status);
-        }
-
-        await writeAdminAuditLog(env, session.user.id, null, "auction.create.upsert", { lotNo: validation.lotNo });
-        return json({ ok: true, message: "Bu ihale no zaten vardi, mevcut kayit guncellendi." });
+        return json({ ok: false, error: "Bu ihale numarası zaten kullanılıyor. Mevcut ihaleyi düzenleyin." }, 409);
       }
-
       try {
         await env.DB.prepare(
           `INSERT INTO auctions (
@@ -1554,7 +1537,7 @@ async function handleApi(request, env, url) {
             vehicle_condition_map_json, vehicle_expertise_meta_json,
             machine_brand, machine_model, machine_year, machine_hours, machine_type, machine_weight, machine_power, machine_attrs_json,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, NULL, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+          ) VALUES (?, ?, ?, ?, ?, NULL, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
         )
           .bind(
             crypto.randomUUID(),
@@ -1605,18 +1588,6 @@ async function handleApi(request, env, url) {
       } catch (error) {
         console.error("Admin auction create failed:", error);
         if (isAuctionLotNoUniqueConstraintError(error)) {
-          const conflictingLot = await findAuctionIdByLotNo(env, validation.lotNo);
-          if (conflictingLot?.id) {
-            try {
-              await updateAuctionRecord(env, String(conflictingLot.id), validation);
-              await writeAdminAuditLog(env, session.user.id, null, "auction.create.upsert", { lotNo: validation.lotNo });
-              return json({ ok: true, message: "Bu ihale no zaten vardi, mevcut kayit guncellendi." });
-            } catch (upsertError) {
-              console.error("Admin auction create conflict upsert failed:", upsertError);
-              const mapped = mapAuctionMutationError(upsertError, "İhale kaydedilemedi. Lütfen alanları kontrol edip tekrar deneyin.");
-              return json({ ok: false, error: mapped.error }, mapped.status);
-            }
-          }
           return json({ ok: false, error: "İhale oluşturulamadı. Bu ihale no başka bir ihalede kullanılıyor." }, 409);
         }
         const mapped = mapAuctionMutationError(error, "İhale oluşturulamadı. Lütfen alanları kontrol edip tekrar deneyin.");
@@ -1631,10 +1602,7 @@ async function handleApi(request, env, url) {
     const auctionStatusMatch = path.match(/^\/api\/admin\/auctions\/([^/]+)\/status$/);
     const auctionBidsMatch = path.match(/^\/api\/admin\/auctions\/([^/]+)\/bids$/);
     if (auctionBidsMatch && method === "GET") {
-      if (actorAccess.role !== USER_ROLES.ADMIN) {
-        return json({ ok: false, error: "Bu alani sadece superadmin goruntuleyebilir." }, 403);
-      }
-      if (!canManageCatalog) {
+      if (!actorAccess.permissions[PERMISSIONS.AUCTIONS_BIDS_VIEW]) {
         return json({ ok: false, error: "Ihale tekliflerini goruntuleme yetkiniz yok." }, 403);
       }
 
@@ -2442,6 +2410,8 @@ function permissionLabel(permissionKey) {
     [PERMISSIONS.AUCTIONS_EDIT]: "İhale düzenleyebilir",
     [PERMISSIONS.AUCTIONS_CLOSE]: "İhaleleri aktif veya pasif yapabilir",
     [PERMISSIONS.AUCTIONS_DELETE]: "İhale silebilir",
+    [PERMISSIONS.AUCTIONS_BIDS_VIEW]: "İhale tekliflerini ve otomatik teklif limitlerini görebilir",
+    [PERMISSIONS.AUCTIONS_LAYOUT]: "Kaporta şeması konum ve ölçeğini düzenleyebilir",
     [PERMISSIONS.REPORTS_VIEW]: "Raporları görüntüleyebilir",
     [PERMISSIONS.DATA_EXPORT]: "Veri dışa aktarabilir",
     [PERMISSIONS.AUDIT_VIEW]: "Denetim kayıtlarını görüntüleyebilir",

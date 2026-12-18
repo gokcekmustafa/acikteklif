@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="./admin.css?v=20261218-4">
-  <script src="./admin.js?v=20261218-4" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=20261218-5">
+  <script src="./admin.js?v=20261218-5" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -74,7 +74,7 @@
                 <div class="usersMasterTitle">Kullanıcılar</div>
                 <p class="assistantHint hide" id="assistantHint">Rol ve yetkileri düzenlemek için kullanıcı adına tıklayın.</p>
               </div>
-              <button class="miniBtn primary hide" id="openAssistantFormBtn" type="button"><i class="fas fa-plus"></i> Yeni Kullanıcı Ekle</button>
+              <button class="addAction hide" id="openAssistantFormBtn" type="button"><i class="fas fa-plus"></i> Yeni Kullanıcı Ekle</button>
             </div>
             <div class="userTableWrap">
               <table class="userTable">
@@ -136,10 +136,11 @@
 
           <div class="grid2">
             <article class="panelCard">
-              <h3>Ürün Grubu</h3>
+              <div class="panelHead"><h3>Ürün Grubu</h3>
+                <button class="addAction" type="submit" form="groupForm"><i class="fas fa-plus"></i> Ürün Grubu Ekle</button>
+              </div>
               <form id="groupForm" class="stackForm quickForm">
                 <input id="groupNameInput" type="text" placeholder="Yeni urun grubu adi" required>
-                <button class="miniBtn success" type="submit">Ürün Grubu Ekle</button>
               </form>
               <div class="tableWrap">
                 <table>
@@ -150,11 +151,12 @@
             </article>
 
             <article class="panelCard">
-              <h3>Kategori</h3>
+              <div class="panelHead"><h3>Kategori</h3>
+                <button class="addAction" type="submit" form="categoryForm"><i class="fas fa-plus"></i> Kategori Ekle</button>
+              </div>
               <form id="categoryForm" class="stackForm quickForm">
                 <select id="categoryGroupSelect" required></select>
                 <input id="categoryNameInput" type="text" placeholder="Yeni kategori adi" required>
-                <button class="miniBtn success" type="submit">Kategori Ekle</button>
               </form>
               <div class="tableWrap">
                 <table>
@@ -174,7 +176,8 @@
               <h3 id="auctionFormTitle">İhale Ekle</h3>
               <button class="miniBtn" type="button" id="auctionFormCloseBtn">Pencereyi Kapat</button>
             </div>
-            <form id="auctionForm" class="stackForm">
+            <form id="auctionForm" class="stackForm" novalidate>
+              <div id="auctionModalStatus" class="auctionModalStatus" role="alert" aria-live="polite"></div>
               <input type="hidden" id="auctionIdInput">
               <div class="formSection">
                 <h4>Temel İhale Bilgileri</h4>
@@ -669,7 +672,7 @@
           <article class="panelCard" id="auctionListCard">
             <div class="panelHead">
               <h3>İhale Listesi</h3>
-              <button class="miniBtn success" type="button" id="openAuctionFormBtn">Yeni İhale Ekle</button>
+              <button class="addAction" type="button" id="openAuctionFormBtn"><i class="fas fa-plus"></i> Yeni İhale Ekle</button>
             </div>
             <div class="tableTools">
               <div class="inputWrap compact">

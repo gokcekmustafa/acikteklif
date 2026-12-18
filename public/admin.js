@@ -471,6 +471,9 @@ function ensureVehicleConditionLayoutEditorMarkup() {
     elements.auctionVehicleConditionResetPartBtn = byId("auctionVehicleConditionResetPartBtn");
     elements.auctionVehicleConditionResetLayoutBtn = byId("auctionVehicleConditionResetLayoutBtn");
     elements.auctionVehicleConditionSaveLayoutBtn = byId("auctionVehicleConditionSaveLayoutBtn");
+    const layoutTools = editor.querySelector(".conditionLayoutTools");
+    if (layoutTools)
+        layoutTools.classList.toggle("hide", state.currentUser?.permissions?.["auctions.layout"] !== true);
     const toolbar = editor.querySelector("#auctionVehicleConditionToolbar");
     if (toolbar && toolbar.nextElementSibling !== mapRoot) {
         mapRoot.insertAdjacentElement("beforebegin", toolbar);
@@ -1278,7 +1281,18 @@ function bindAuctionEvents() {
     });
     elements.auctionForm.addEventListener("submit", async (event) => {
         event.preventDefault();
+        if (elements.auctionSaveBtn.disabled)
+            return;
         clearAuctionFieldErrors();
+        showAuctionModalStatus("", "ok");
+        const invalid = Array.from(elements.auctionForm.querySelectorAll("input, select, textarea"))
+            .find((field) => !field.disabled && field.getClientRects().length > 0 && !field.validity.valid);
+        if (invalid) {
+            showAuctionModalStatus("İşaretlenen alanı kontrol edin. " + invalid.validationMessage, "error");
+            invalid.closest(".fieldWrap")?.classList.add("invalid");
+            invalid.focus();
+            return;
+        }
         const auctionId = String(elements.auctionIdInput.value || "").trim();
         const payload = readAuctionFormPayload();
         const validationIssues = validateAuctionFormPayload(payload);
@@ -1286,7 +1300,7 @@ function bindAuctionEvents() {
             applyAuctionValidationIssues(validationIssues);
             return;
         }
-        await safeAction(elements.auctionForm, async () => {
+        await safeAction(elements.auctionSaveBtn, async () => {
             if (auctionId) {
                 await apiFetch(`/api/admin/auctions/${encodeURIComponent(auctionId)}`, { method: "PUT", body: payload });
             }
@@ -1295,12 +1309,17 @@ function bindAuctionEvents() {
             }
             clearAuctionFieldErrors();
             resetAuctionForm();
-            await loadAuctions();
-            renderAuctions();
-            renderStats();
-            const message = auctionId ? "Ihale basariyla guncellendi." : "Ihale basariyla eklendi.";
+            const message = auctionId ? "İhale başarıyla güncellendi." : "İhale başarıyla eklendi.";
             setStatus(message, "ok");
             hideAuctionForm();
+            try {
+                await loadAuctions();
+                renderAuctions();
+                renderStats();
+            }
+            catch {
+                setStatus(message + " Listeyi yenilemek için Yenile düğmesini kullanın.", "warn");
+            }
         }, {
             suppressDefaultErrorStatus: true,
             onError: (error) => {
@@ -1403,7 +1422,8 @@ function renderTabs() {
         users: permissions["users.view"] === true,
         catalog: permissions["catalog.manage"] === true,
         auctions: permissions["auctions.create"] === true || permissions["auctions.edit"] === true ||
-            permissions["auctions.close"] === true,
+            permissions["auctions.close"] === true || permissions["auctions.delete"] === true ||
+            permissions["auctions.bids.view"] === true || permissions["auctions.layout"] === true,
         "membership-plans": permissions["settings.manage"] === true,
         content: permissions["settings.manage"] === true,
         reports: permissions["reports.view"] === true || permissions["data.export"] === true,
@@ -1424,6 +1444,7 @@ function renderTabs() {
     byId("noAdminSections").classList.toggle("hide", !!state.activeTab);
     elements.openAuctionFormBtn.classList.toggle("hide", permissions["auctions.create"] !== true);
     elements.auctionStatusInput.disabled = permissions["auctions.close"] !== true;
+    document.querySelector(".conditionLayoutTools")?.classList.toggle("hide", permissions["auctions.layout"] !== true);
     elements.panelUsers.classList.toggle("hide", state.activeTab !== "users");
     elements.panelCatalog.classList.toggle("hide", state.activeTab !== "catalog");
     elements.panelAuctions.classList.toggle("hide", state.activeTab !== "auctions");
@@ -2471,8 +2492,8 @@ function renderAuctions() {
         elements.auctionRows.innerHTML = '<tr><td colspan="8"><div class="emptyState">Kayitli ihale bulunamadi.</div></td></tr>';
         return;
     }
-    const canViewAuctionBids = normalizeRole(state.currentUser?.role || "") === ROLE_ADMIN;
     const auctionPermissions = state.currentUser?.permissions || {};
+    const canViewAuctionBids = auctionPermissions["auctions.bids.view"] === true;
     const canEditAuction = auctionPermissions["auctions.edit"] === true;
     const canChangeAuctionStatus = auctionPermissions["auctions.close"] === true;
     elements.auctionRows.innerHTML = auctions
@@ -2609,10 +2630,27 @@ function normalizeDistrictsByCityMap(rawMap) {
     }
     return out;
 }
+// Türkiye'nin 81 ili - fallback listesi
+const TURKISH_PROVINCES = [
+    "Adana", "Adıyaman", "Afyonkarahisar", "Ağrı", "Aksaray", "Amasya", "Ankara", "Antalya", "Ardahan", "Artvin",
+    "Aydın", "Balıkesir", "Bartın", "Batman", "Bayburt", "Bilecik", "Bingöl", "Bitlis", "Bolu", "Burdur",
+    "Bursa", "Çanakkale", "Çankırı", "Çorum", "Denizli", "Diyarbakır", "Düzce", "Edirne", "Elazığ", "Erzincan",
+    "Erzurum", "Eskişehir", "Gaziantep", "Giresun", "Gümüşhane", "Hakkâri", "Hatay", "Iğdır", "Isparta", "İstanbul",
+    "İzmir", "Kahramanmaraş", "Karabük", "Karaman", "Kars", "Kastamonu", "Kayseri", "Kırıkkale", "Kırklareli", "Kırşehir",
+    "Kilis", "Kocaeli", "Konya", "Kütahya", "Malatya", "Manisa", "Mardin", "Mersin", "Muğla", "Muş",
+    "Nevşehir", "Niğde", "Ordu", "Osmaniye", "Rize", "Sakarya", "Samsun", "Siirt", "Sinop", "Sivas",
+    "Şanlıurfa", "Şırnak", "Tekirdağ", "Tokat", "Trabzon", "Tunceli", "Uşak", "Van", "Yalova", "Yozgat", "Zonguldak"
+];
 function getAuctionCityOptions() {
     const fromOptions = uniqueTextValues(state.filterOrdering?.options?.cities || []);
     const fromAuctions = uniqueTextValues(state.auctions.map((row) => row.city));
-    return uniqueTextValues([...fromOptions, ...fromAuctions]).sort((a, b) => a.localeCompare(b, "tr"));
+    const combined = uniqueTextValues([...TURKISH_PROVINCES, ...fromOptions, ...fromAuctions]);
+    if (fromOptions.length) {
+        const order = new Map(fromOptions.map((city, index) => [normalizeLooseText(city), index]));
+        return combined.sort((a, b) => (order.get(normalizeLooseText(a)) ?? 999) -
+            (order.get(normalizeLooseText(b)) ?? 999) || a.localeCompare(b, "tr"));
+    }
+    return combined.sort((a, b) => a.localeCompare(b, "tr"));
 }
 function getAuctionDistrictOptionsForCity(cityRaw) {
     const city = String(cityRaw || "").trim();
@@ -2965,6 +3003,7 @@ function applyAuctionValidationIssues(issues) {
         showAuctionFieldError(issue);
     }
     const labels = Array.from(new Set(issues.map((issue) => issue.label)));
+    showAuctionModalStatus(`Lütfen şu alanları kontrol edin: ${labels.join(", ")}`, "error");
     setStatus(`Lutfen zorunlu alanlari kontrol edin: ${labels.join(", ")}`, "error");
     const firstBinding = getAuctionFieldBinding(issues[0].key);
     if (firstBinding) {
@@ -3046,6 +3085,14 @@ function handleAuctionSubmitError(error) {
         return;
     }
     setStatus(message, "error");
+    showAuctionModalStatus(message, "error");
+}
+function showAuctionModalStatus(message, kind) {
+    const status = byId("auctionModalStatus");
+    status.className = `auctionModalStatus ${kind}`;
+    status.textContent = message;
+    if (message)
+        status.scrollIntoView({ block: "nearest" });
 }
 function resetGroupForm() {
     elements.groupNameInput.value = "";
@@ -3268,6 +3315,9 @@ function renderAuctionVehicleSection() {
 function showAuctionForm() {
     elements.auctionModal.classList.remove("hide");
     document.body.classList.add("modalOpen");
+    // Şehir/ilçe seçeneklerini yenile (özellikle düzenleme modunda önemli)
+    refreshAuctionLocationSelects(String(elements.auctionCityInput.value || ""));
+    showAuctionModalStatus("", "ok");
 }
 function hideAuctionForm() {
     elements.auctionModal.classList.add("hide");
