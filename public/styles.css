@@ -100,11 +100,22 @@ button { cursor: pointer; border: 0; background: none; }
 }
 .signInBtns { margin-top: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   border: 0; border-radius: 999px; height: 46px; padding: 0 30px;
   background: linear-gradient(160deg, var(--primary), var(--primary-hover));
   color: #fff; font-weight: 800; font-size: 14px; letter-spacing: 0.2px; cursor: pointer;
 }
 .button:hover { filter: brightness(1.06); }
+.button:disabled { cursor: wait; opacity: 0.85; }
+.buttonSpinner {
+  display: inline-block; width: 16px; height: 16px; flex: 0 0 auto;
+  border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff;
+  border-radius: 50%; visibility: hidden;
+}
+.button.is-loading .buttonSpinner {
+  visibility: visible; animation: buttonSpin 0.7s linear infinite;
+}
+@keyframes buttonSpin { to { transform: rotate(360deg); } }
 .forgotPassBtn { color: var(--text); font-size: 13px; }
 .newAccountWrap {
   border: 1px solid #dbe5ee; border-radius: 16px;

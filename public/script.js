@@ -392,6 +392,7 @@ const elements = {
     closeMyBidsModal: document.getElementById("closeMyBidsModal"),
     closeFavoritesModal: document.getElementById("closeFavoritesModal"),
     loginForm: document.getElementById("loginForm"),
+    loginSubmitBtn: document.getElementById("loginSubmitBtn"),
     loginIdentity: document.getElementById("loginIdentity"),
     loginPassword: document.getElementById("loginPassword"),
     loginFormHint: document.getElementById("loginFormHint"),
@@ -1425,10 +1426,15 @@ function updateAuthUi() {
 async function handleLogin() {
     const email = elements.loginIdentity.value.trim();
     const password = elements.loginPassword.value;
+    const submitBtn = elements.loginSubmitBtn;
     if (!email || !password) {
         setHint(elements.loginFormHint, "E-posta ve şifre zorunludur.", "error");
         return;
     }
+    if (submitBtn?.disabled)
+        return;
+    setButtonLoading(submitBtn, true);
+    setHint(elements.loginFormHint, "Giriş yapılıyor...", "");
     try {
         const turnstileToken = await getTurnstileToken("login", state.turnstile.required);
         const data = await apiFetch("/api/auth/login", {
@@ -1447,6 +1453,9 @@ async function handleLogin() {
     catch (error) {
         resetTurnstile("login");
         setHint(elements.loginFormHint, error.message, "error");
+    }
+    finally {
+        setButtonLoading(submitBtn, false);
     }
 }
 async function handleRegister() {
@@ -2477,6 +2486,13 @@ function setHint(target, text, type) {
     target.classList.remove("error", "success");
     if (type)
         target.classList.add(type);
+}
+function setButtonLoading(button, loading) {
+    if (!button)
+        return;
+    button.disabled = loading;
+    button.classList.toggle("is-loading", loading);
+    button.setAttribute("aria-busy", loading ? "true" : "false");
 }
 function escapeHtml(value) {
     return String(value)
