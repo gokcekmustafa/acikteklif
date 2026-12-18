@@ -210,7 +210,22 @@ body.modalOpen {
 .summary {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 6px;
+}
+
+.summary .card {
+  flex: 0 1 112px;
+  min-width: 0;
+  padding: 3px 8px;
+  text-align: center;
+  white-space: normal;
+}
+
+.summary .card .value {
+  margin-top: 1px;
+  font-size: 1rem;
+  line-height: 1.15;
 }
 
 .tabs {
@@ -254,6 +269,10 @@ body.modalOpen {
   margin: 4px 0 8px;
   font-size: 0.88rem;
   font-weight: 600;
+}
+
+.statusLine:empty {
+  display: none;
 }
 
 .statusLine.ok {

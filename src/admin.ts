@@ -625,6 +625,7 @@ function bindEvents() {
   elements.tabs.addEventListener("click", (event: any) => {
     const btn = event.target.closest("button[data-tab]");
     if (!btn) return;
+    setStatus("", "ok");
     state.activeTab = String(btn.dataset.tab || "users");
     renderTabs();
   });
@@ -1085,7 +1086,6 @@ function bindAuctionEvents() {
 
   elements.auctionFormCloseBtn.addEventListener("click", () => {
     hideAuctionForm();
-    setStatus("Ihale penceresi kapatildi.", "ok");
   });
   elements.auctionBidsCloseBtn?.addEventListener("click", () => {
     hideAuctionBidsModal();
@@ -1628,11 +1628,9 @@ function renderStats() {
 function renderUsers() {
   const isSuperAdmin = state.currentUser?.role === ROLE_ADMIN;
   const openAssistantBtn = byId("openAssistantFormBtn") as HTMLButtonElement | null;
-  const assistantHint = byId("assistantHint") as HTMLElement | null;
   const userListView = byId("userListView") as HTMLElement | null;
   const userDetailView = byId("userDetailView") as HTMLElement | null;
   openAssistantBtn?.classList.toggle("hide", !isSuperAdmin);
-  assistantHint?.classList.toggle("hide", !isSuperAdmin);
 
   const users = filterUsers(state.users, state.query);
   const selectedUserId = String(state.selectedUserId || "");
