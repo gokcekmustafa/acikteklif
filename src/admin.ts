@@ -1599,8 +1599,6 @@ const activityLabels: Record<string, string> = {
 };
 let activityRequest = 0;
 let activityBound = false;
-let activityDaysPage = 0;
-let activityParams = "";
 
 function activityDayLabel(day: string) {
   const date = new Date(day + "T12:00:00Z");
@@ -1632,64 +1630,95 @@ async function fillActivityDay(target: HTMLElement, day: string, params: URLSear
   } catch (error: any) { target.textContent = error.message || "Kayıtlar yüklenemedi."; }
 }
 
-async function loadAdminAuditLogs(append = false) {
+function activityScopeParams(scope: string) {
+  const params = new URLSearchParams();
+  new FormData(byId("activityFilters") as HTMLFormElement).forEach((value, key) => params.set(key, String(value)));
+  params.set("scope", scope);
+  return params;
+}
+
+function renderActivityScope(target: HTMLElement, scope: string, today: string, params: URLSearchParams) {
+  let page = 0;
+  const days = document.createElement("div");
+  days.className = "activityDays";
+  const current = document.createElement("section");
+  current.className = "activityDay";
+  current.innerHTML = '<h4>Bugün · ' + escapeHtml(activityDayLabel(today)) + '</h4><div class="activityDayBody"></div>';
+  const body = current.querySelector(".activityDayBody") as HTMLElement;
+  const from = params.get("from"), to = params.get("to");
+  if ((!from || from <= today) && (!to || to >= today)) {
+    days.appendChild(current);
+    fillActivityDay(body, today, params);
+  }
+  target.appendChild(days);
+  const more = document.createElement("button");
+  more.type = "button"; more.className = "miniBtn hide"; more.textContent = "Daha eski günler";
+  target.appendChild(more);
+  const loadDays = async () => {
+    more.disabled = true;
+    const q = new URLSearchParams(params); q.set("page", String(page));
+    try {
+      const data = await apiFetch("/api/admin/activity/days?" + q.toString());
+      if (!days.isConnected) return;
+      for (const entry of data.days || []) {
+        const details = document.createElement("details");
+        details.className = "activityDay";
+        details.innerHTML = '<summary>' + escapeHtml(activityDayLabel(entry.day)) + ' <span>(' + Number(entry.count) + ' kayıt)</span></summary><div class="activityDayBody"></div>';
+        let loaded = false;
+        details.addEventListener("toggle", () => {
+          if (details.open && !loaded) {
+            loaded = true;
+            fillActivityDay(details.querySelector(".activityDayBody") as HTMLElement, entry.day, params);
+          }
+        });
+        days.appendChild(details);
+      }
+      if (!days.childElementCount) days.textContent = "Seçiminize uygun kayıt yok.";
+      page++;
+      more.classList.toggle("hide", !data.hasMore);
+    } catch (error: any) {
+      more.textContent = "Tekrar dene";
+      more.classList.remove("hide");
+    } finally { more.disabled = false; }
+  };
+  more.onclick = loadDays;
+  if (scope === "superadmin") {
+    // Load only when the section is expanded.
+    const parent = target.closest("details") as HTMLDetailsElement | null;
+    let started = false;
+    parent?.addEventListener("toggle", () => {
+      if (parent.open && !started) { started = true; loadDays(); }
+    });
+  } else loadDays();
+}
+
+async function loadAdminAuditLogs() {
   const target = byId("auditLogList") as HTMLElement;
   const form = byId("activityFilters") as HTMLFormElement;
   if (!activityBound) {
     activityBound = true;
     form.addEventListener("submit", (e) => { e.preventDefault(); loadAdminAuditLogs(); });
     byId("activityRefresh").addEventListener("click", () => loadAdminAuditLogs());
-    byId("activityMoreDays").addEventListener("click", () => loadAdminAuditLogs(true));
   }
   const request = ++activityRequest;
-  const params = new URLSearchParams();
-  new FormData(form).forEach((value, key) => params.set(key, String(value)));
-  if (!append) {
-    activityDaysPage = 0;
-    activityParams = params.toString();
-    target.textContent = "Yükleniyor...";
-  } else if (activityParams !== params.toString()) { return loadAdminAuditLogs(); }
-  params.set("page", String(activityDaysPage));
+  target.textContent = "Yükleniyor...";
   try {
-    const data = await apiFetch("/api/admin/activity/days?" + params.toString());
+    const summary = await apiFetch("/api/admin/activity?scope=users");
     if (request !== activityRequest) return;
-    if (!append) {
-      target.innerHTML = "";
-      const summary = await apiFetch("/api/admin/activity?size=1");
-      if (request !== activityRequest) return;
-      for (const key of ["logins", "failed", "bids", "auctions"]) byId("activity-" + key).textContent = String(summary.stats?.[key] || 0);
-      const actions = byId("activityAction") as HTMLSelectElement;
-      const actors = byId("activityActor") as HTMLSelectElement;
-      const av = actions.value, uv = actors.value;
-      actions.innerHTML = '<option value="">Tüm işlemler</option>' + (summary.actions || []).map((x: any) =>
-        '<option value="' + escapeHtml(x.action) + '">' + escapeHtml(activityLabels[x.action] || x.action) + '</option>').join("");
-      actors.innerHTML = '<option value="">Tüm kullanıcılar</option>' + (summary.actors || []).map((x: any) =>
-        '<option value="' + escapeHtml(x.id) + '">' + escapeHtml(x.name || x.id) + '</option>').join("");
-      actions.value = av; actors.value = uv;
-      const today = document.createElement("section");
-      today.className = "activityDay";
-      today.innerHTML = '<h4>Bugün · ' + escapeHtml(activityDayLabel(data.today)) + '</h4><div class="activityDayBody"></div>';
-      target.appendChild(today);
-      const from = params.get("from"), to = params.get("to");
-      const body = today.querySelector(".activityDayBody") as HTMLElement;
-      if ((from && from > data.today) || (to && to < data.today)) body.textContent = "Filtre dışında.";
-      else fillActivityDay(body, data.today, params);
-    }
-    for (const entry of data.days || []) {
-      const details = document.createElement("details");
-      details.className = "activityDay";
-      details.innerHTML = '<summary>' + escapeHtml(activityDayLabel(entry.day)) + ' <span>(' + Number(entry.count) + ' kayıt)</span></summary><div class="activityDayBody"></div>';
-      let loaded = false;
-      details.addEventListener("toggle", () => {
-        if (details.open && !loaded) {
-          loaded = true;
-          fillActivityDay(details.querySelector(".activityDayBody") as HTMLElement, entry.day, params);
-        }
-      });
-      target.appendChild(details);
-    }
-    activityDaysPage++;
-    (byId("activityMoreDays") as HTMLButtonElement).classList.toggle("hide", !data.hasMore);
+    for (const key of ["logins", "failed", "bids", "auctions"]) byId("activity-" + key).textContent = String(summary.stats?.[key] || 0);
+    const actions = byId("activityAction") as HTMLSelectElement;
+    const actors = byId("activityActor") as HTMLSelectElement;
+    const av = actions.value, uv = actors.value;
+    actions.innerHTML = '<option value="">Tüm işlemler</option>' + (summary.actions || []).map((x: any) =>
+      '<option value="' + escapeHtml(x.action) + '">' + escapeHtml(activityLabels[x.action] || x.action) + '</option>').join("");
+    actors.innerHTML = '<option value="">Tüm kullanıcılar</option>' + (summary.actors || []).map((x: any) =>
+      '<option value="' + escapeHtml(x.id) + '">' + escapeHtml(x.name || x.id) + '</option>').join("");
+    actions.value = av; actors.value = uv;
+    const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+    target.innerHTML = '<section><h3>Kullanıcı Aktiviteleri</h3><div id="userActivityScope"></div></section>' +
+      '<details class="activityDay"><summary>Superadmin Aktiviteleri</summary><div class="activityDayBody" id="adminActivityScope"></div></details>';
+    renderActivityScope(byId("userActivityScope"), "users", today, activityScopeParams("users"));
+    renderActivityScope(byId("adminActivityScope"), "superadmin", today, activityScopeParams("superadmin"));
   } catch (error: any) {
     if (request === activityRequest) target.textContent = error.message || "Kayıtlar yüklenemedi.";
   }
